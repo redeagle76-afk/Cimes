@@ -1,5 +1,28 @@
 # Notes de version de Cimes
 
+## v0.49.0 — Torches murales, récolte et poursuites
+
+### Miner en Survie
+
+Maintiens le clic gauche ou le bouton **−** sur le bloc. Les fissures, la jauge et le temps restant indiquent ta progression. Le bloc rejoint le sac et l’outil s’use au dernier coup. Relâcher, changer de bloc ou d’outil, ou ouvrir un menu interrompt la récolte. La casse reste instantanée en Créatif.
+
+Couper un tronc à mains nues prend **5 secondes**. Avec le bon outil, la durée dépend du matériau de l’outil.
+
+| Bloc et outil | Bois | Pierre | Cuivre | Cristal |
+|---|---:|---:|---:|---:|
+| Tronc à la hache | 2,5 s | 1,5 s | 1 s | 0,6 s |
+| Roche à la pioche | 1,5 s | 0,9 s | 0,6 s | 0,36 s |
+| Minerai de cristal à la pioche | Insuffisant | Insuffisant | 2 s | 1,2 s |
+| Bloc de cristal à la pioche | 7,5 s | 4,5 s | 3 s | 1,8 s |
+
+La pelle suit la même progression pour la terre et le sable. Les minerais conservent leurs exigences de pioche.
+
+### Éclairer son abri
+
+- Vise la face latérale d’un bloc solide pour y fixer une torche ordinaire. Vise le dessus pour la poser au sol. Si tu mines son support en Survie, tu récupères aussi la torche.
+- Les monstres apparaissent hors des zones éclairées, à **30 blocs minimum** du joueur. Le jeu mesure la distance en trois dimensions, hauteur comprise. Cette règle vaut aussi pour les blobs des marais.
+- Les torches font encore reculer les monstres qui n’ont pas engagé la poursuite. Un ennemi déjà à tes trousses peut te suivre et t’attaquer dans la lumière. Le jeu reste pacifique en Créatif.
+
 ## v0.48.0 — Des premiers blocs aux passages souterrains
 
 Première version archivée sur GitHub. Cimes se joue hors ligne dans un fichier HTML unique, en Créatif ou en Survie.
@@ -24,7 +47,7 @@ Les 137 recettes se répartissent entre la fabrication à la main, l’établi e
 
 Les mondes sont conservés dans le navigateur. Exporte-les avant de changer de navigateur ou d’ordinateur. Le dépôt GitHub contient le jeu et sa documentation.
 
-## Les 48 étapes du développement
+## Les 48 premières étapes du développement
 
 Cette chronologie regroupe les évolutions décrites pendant le développement. Les numéros servent de repères. Seule la version v0.48.0 dispose d’une archive Git pour cette période.
 

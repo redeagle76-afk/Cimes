@@ -43,12 +43,17 @@ button:not(:disabled):active{transform:translateY(2px);filter:brightness(.97)}
 #pause{position:absolute;top:var(--inset);right:var(--inset)}
 #viewBtn{position:absolute;top:var(--inset);right:calc(var(--inset) + 61px)}
 #viewBtn.external{border-color:#ffdf91;background:#483528db}
-#hud.facingPlayer :is(#cross,#strikeMark,#aimGauge,#target,#wildName){display:none}
+#hud.facingPlayer :is(#cross,#strikeMark,#aimGauge,#mineGauge,#target,#wildName){display:none}
 #wildName{position:absolute;left:50%;bottom:calc(50% + 28px);transform:translateX(-50%);background:#201725c9;color:#fff4d8;border:2px solid #392531;padding:4px 10px 5px;font-weight:700;font-size:14px;white-space:nowrap;box-shadow:inset 0 2px #ffffff38}
 #plateStatus{position:absolute;top:calc(50% + 29px);left:50%;transform:translateX(-50%);padding:6px 11px 9px;background:#321c24ed;color:#fff3cf;border:2px solid #271b24;box-shadow:inset 0 2px #ffd6a540,0 3px #20173255;font-size:14px;font-weight:800;white-space:nowrap}
 #plateStatus:before{content:'';display:inline-block;width:8px;height:8px;background:#fff3a7;border:2px solid #ff5b29;box-shadow:0 0 7px #ff551e;margin-right:8px}
 #plateStatus:after{content:'';position:absolute;bottom:0;left:0;width:100%;height:3px;background:#ff7944;transform:scaleX(var(--charge));transform-origin:left}
-#aimGauge:not([hidden])~#plateStatus{display:none}
+#aimGauge:not([hidden])~#plateStatus,#mineGauge:not([hidden])~#plateStatus{display:none}
+#mineGauge{position:absolute;left:50%;top:calc(50% + 28px);transform:translateX(-50%);min-width:166px;background:#281e23e6;border:2px solid #251c29;box-shadow:0 3px #24162042,inset 0 2px #ffffff38;padding:6px 9px 8px;color:#fff4d8;font-size:14px;font-weight:700;white-space:nowrap;pointer-events:none}
+#mineGauge div{display:flex;justify-content:space-between;align-items:center;gap:16px}
+#mineClock{color:#ffdc81;font-variant-numeric:tabular-nums}
+#mineGauge i{display:block;height:8px;margin-top:5px;background:#100e18;box-shadow:0 1px #fff3}
+#mineFill{display:block;height:100%;background:#ffb336;box-shadow:inset 0 2px #ffe796,inset 0 -2px #cd6320;transform-origin:left}
 #fuseAlert{position:absolute;top:24%;left:50%;transform:translateX(-50%);background:#411c1ded;border:2px solid #301718;box-shadow:inset 0 2px #ffae665c,0 3px #20173255;padding:7px 12px 10px;color:#ffefcd;font-size:15px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
 #fuseAlert:after{content:'';position:absolute;bottom:0;left:0;width:var(--remaining);height:4px;background:#ffb33f}
 @media (max-height:510px) and (orientation:landscape){#viewBtn{right:calc(var(--inset) + 120px)}}
@@ -483,6 +488,7 @@ main .atlasKeys button[aria-pressed=true]:not(.slot){background:#774433;color:#f
   <div id="strikeMark"></div>
   <div id="wildName" hidden></div>
   <div id="aimGauge" hidden><div><i id="aimFill"></i></div><span id="aimState"></span></div>
+  <div id="mineGauge" hidden><div><span id="mineBlock"></span><span id="mineClock"></span></div><i><b id="mineFill"></b></i></div>
   <div id="plateStatus" hidden>Plaque activée · 15/15</div>
   <button id="pause" class="tool" data-icon="pause" title="Pause (Échap)" aria-label="Pause"></button>
   <button id="viewBtn" class="tool" data-icon="camera" title="Changer de vue (V)" aria-label="Changer de vue"></button>
@@ -519,7 +525,10 @@ const COAL_ORE=48,COAL=113;
 const SANDSTONE=49,REDROCK=50,CACTUS=51,DRYGRASS=52,ACACIA=53,WILLOW=54,FROSTPINE=55;
 const REED=56,TUSSOK=57,MUD=58,OCHRE=59;
 const EXPLOSIVE=63;
-const TORCH=66;
+const TORCH=66,WALL_TORCH=311;
+const isWallTorch=b=>b>=WALL_TORCH&&b<WALL_TORCH+4;
+const isTorch=b=>b===TORCH||isWallTorch(b);
+const torchCells=new Set();
 const SLIME_BLOCK=67;
 // Six orientations par état, dans l'ordre des normales des faces.
 const PISTON=68,STICKY=74,PISTON_OPEN=80,PISTON_HEAD=92;
@@ -536,8 +545,8 @@ const REDSTONE=169,RED_ORE=170,LEVER=171,LEVER_ON=172,RED_BLOCK=173,RED_LAMP=174
 const WALL=195,wallTypes=[LEVER,LEVER_ON,RED_BUTTON,RED_TORCH];
 const isWall=b=>b>=WALL&&b<WALL+4*wallTypes.length;
 const circuitType=b=>isWall(b)?wallTypes[(b-WALL)>>2]:b;
-const canMount=b=>b===LEVER||b===RED_BUTTON||b===RED_TORCH;
-const mountId=(type,side)=>WALL+4*wallTypes.indexOf(type)+side;
+const canMount=b=>b===TORCH||b===LEVER||b===RED_BUTTON||b===RED_TORCH;
+const mountId=(type,side)=>(type===TORCH?WALL_TORCH:WALL+4*wallTypes.indexOf(type))+side;
 const isRelay=b=>b>=REPEATER&&b<RED_TORCH;
 const circuitPiece=b=>b===REDSTONE||b===LEVER||b===LEVER_ON||b>=RED_BUTTON&&b<=RED_TORCH||isWall(b);
 const circuitControl=id=>{const b=circuitType(id);return b===LEVER||b===LEVER_ON||b===RED_BUTTON||isRelay(b)};
@@ -556,7 +565,7 @@ const doorRight=b=>!!((b-DOOR)&4),doorOpen=b=>!!((b-DOOR)&8),doorTop=b=>!!((b-DO
 const HATCH=275,hatchNames=['Trappe en bois','Trappe en fer'];
 const LADDER=307;
 const isLadder=b=>b>=LADDER&&b<LADDER+4;
-const mounted=b=>isWall(b)||isLadder(b);
+const mounted=b=>isWall(b)||isLadder(b)||isWallTorch(b);
 const hatchItems=hatchNames.map((_,i)=>HATCH+16*i);
 const isHatch=b=>b>=HATCH&&b<HATCH+16*hatchItems.length;
 const hatchMaterial=b=>(b-HATCH)>>4,hatchDir=b=>(b-HATCH)&3;
@@ -580,6 +589,7 @@ ids.push('Grès blond','Grès rouge','Cactus','Herbe de savane','Feuilles d’ac
 ids[IRON_ORE]='Minerai de fer';
 ids[EXPLOSIVE]='Explosif';
 ids[TORCH]='Torche';
+for(let i=WALL_TORCH;isWallTorch(i);i++)ids[i]=ids[TORCH];
 ids[SLIME_BLOCK]='Bloc de slime';
 for(let i=PISTON;i<PISTON_HEAD+6;i++)ids[i]=i>=PISTON_HEAD?'Tête de piston':pistonItem(i)===STICKY?'Piston collant':'Piston';
 ids[REDSTONE]='Poudre de redstone';ids[RED_ORE]='Minerai de redstone';
@@ -656,7 +666,7 @@ const captureFires=()=>Array.from(burning,([k,age])=>grassDistance.has(k)?[k,age
 const column=(x,z)=>x+B+(z+B)*N, index=(x,y,z)=>column(x,z)+L*y;
 const inside=(x,y,z)=>x>=-B&&x<B&&z>=-B&&z<B&&y>=0&&y<H;
 const get=(x,y,z)=>inside(x,y,z)?cells[index(x,y,z)]:0;
-const plant=b=>b===16||b===17||b===18||b===23||b===28||b===REED||b===TUSSOK||b===TORCH||circuitPiece(b)||isLadder(b);
+const plant=b=>b===16||b===17||b===18||b===23||b===28||b===REED||b===TUSSOK||isTorch(b)||circuitPiece(b)||isLadder(b);
 const restsOnFloor=b=>plant(b)&&!mounted(b);
 const liquid=b=>b===WATER||b===LAVA;
 const solid=b=>b!==0&&!liquid(b)&&!plant(b);
@@ -680,7 +690,10 @@ function put(x,y,z,b){
     if(circuitNode(old)||circuitNode(b))trackCircuit(k,old,b);
     if(redNodes.size&&(solid(old)!==solid(b)||conductsDust(old)!==conductsDust(b)))redDirty=true
   }
-  if(b===TORCH||cells[c+y*L]===TORCH)markFluid(c+y*L,true,true);
+  if(old!==b&&(isTorch(b)||isTorch(old))){
+    if(isTorch(b))torchCells.add(k);else torchCells.delete(k);
+    markFluid(k,true,true)
+  }
   if(b===LAVA)lavaCells.add(c+y*L);
   else if(cells[c+y*L]===LAVA)lavaCells.delete(c+y*L);
   cells[c+y*L]=b;
@@ -915,7 +928,7 @@ function generate(seed,plain=false,multi=false,savedAnimals=[]){
     const k=(i+j*433)&65535;
     return mix(mix(lut[k],lut[k+1&65535],u),mix(lut[k+433&65535],lut[k+434&65535],u),v)
   }
-  cells.fill(0);peaks.fill(0);wallHeights.fill(0);editMap.clear();
+  cells.fill(0);peaks.fill(0);wallHeights.fill(0);torchCells.clear();editMap.clear();
   reliefGrid.fill(0);biomeGrid.fill(MEADOW);
   const region=multi?regionGenerator(seed,n,plain):null;
   const peaksList=[[-110,-8,38,33],[-101,-44,45,34],[-83,-72,35,27],[-53,-78,39,35],[-26,-94,32,28],[8,-90,43,35],[35,-86,32,37],[77,-48,32,37],[90,13,28,38],[40,78,22,33],[-81,67,24,40]];
@@ -1055,7 +1068,7 @@ const limitOf=id=>id===WATER?7:3;
 const underlying=k=>editMap.get(k)??baseline[k];
 const canStep=(k,d)=>d===1?(k&255)<255:d===-1?(k&255)>0:d===N?(k&65280)<65280:(k&65280)>0;
 const ladderDir=b=>sides[b-LADDER];
-const wallDir=b=>isLadder(b)?ladderDir(b):sides[(b-WALL)&3];
+const wallDir=b=>isLadder(b)?ladderDir(b):isWallTorch(b)?sides[b-WALL_TORCH]:sides[(b-WALL)&3];
 function supportOf(k,b=cells[k]){
   if(!mounted(b))return k-L;
   const d=wallDir(b);
@@ -2618,6 +2631,7 @@ function makeTile(id){
 const tiles=tones.map((_,i)=>makeTile(i));
 function blockIcon(id){
   if(!id)return canvas(16);
+  if(isWallTorch(id))id=TORCH;
   if(isLadder(id))return ladderIcon();
   if(isPanel(id))return doorIcon(panelMaterial(id),isHatch(id));
   if(itemNames[id])return craftIcon(id);
@@ -3839,8 +3853,9 @@ function lights(){
   for(let i=cells.indexOf(19);i>=0;i=cells.indexOf(19,i+1))shine(i,6,40);
   for(let i=cells.indexOf(MOONLAMP);i>=0;i=cells.indexOf(MOONLAMP,i+1))shine(i,8,28);
   for(const [k,power] of redPower)if(power&&cells[k]===RED_LAMP)shine(k,6,40);
-  for(let i=cells.indexOf(TORCH);i>=0;i=cells.indexOf(TORCH,i+1)){
-    shine(i,6,40);torchSites.push({x:(i&255)-B+.5,y:(i>>16)+.68,z:(i>>8&255)-B+.5})
+  for(const i of torchCells){
+    const {x,z}=torchPose(cells[i]);
+    shine(i,6,40);torchSites.push({x:(i&255)-B+x,y:(i>>16)+.68,z:(i>>8&255)-B+z})
   }
   for(const i of lavaCells)shine(i,4,56);
   for(const i of burning.keys())shine(i,4,59)
@@ -4338,6 +4353,33 @@ function drawDoor(k,b,progress,moving){
     else circuitPart(px,y+v/16,pz,(abs(ux)>.5?a:d)/16,h/16,(abs(ux)>.5?d:a)/16,rgb,e)
   })
 }
+// Le pied s'ancre dans la patère. La flamme reste verticale au bout du manche.
+function torchPose(b){
+  const n=isWallTorch(b)?wallDir(b):0,nx=abs(n)===1?n:0,nz=nx?0:n/N;
+  return {nx,nz,x:.5-.1*nx,z:.5-.1*nz}
+}
+function meshTorch(x,y,z,b){
+  const pose=torchPose(b),{nx,nz}=pose,tx=x+pose.x,tz=z+pose.z;
+  const wall=isWallTorch(b),reach=wall?.33:0,rise=wall?.46:.59;
+  if(wall){
+    const mount=(u,v,t,w,h,d,c)=>circuitPart(
+      x+.5+(t-.5)*nx+u*nz,y+v,z+.5+(t-.5)*nz-u*nx,nx?d:w,h,nz?d:w,c);
+    mount(0,.22,.036,.298,.36,.07,0x342538);
+    mount(0,.22,.076,.228,.296,.025,0x925034);
+    mount(0,.205,.117,.26,.105,.167,0x43293a);
+    mount(0,.224,.198,.22,.06,.044,0xef9943,.2);
+    for(const s of [-1,1])mount(.092*s,.325,.093,.041,.046,.026,0xffd485,.24)
+  }
+  const len=hypot(reach,rise);
+  for(let f=0;f<6;f++)for(const {p,i,j} of faces[f].points){
+    const u=(p[0]-.5)*.146,v=(p[2]-.5)*.146;
+    const radial=u*nx+v*nz,offset=(p[1]-1)*reach+radial*(rise/len-1);
+    base.add(tx+u+nx*offset,y+.59+(p[1]-1)*rise-radial*reach/len,tz+v+nz*offset,
+      TORCH,.38+i*.24,.44+j*.555,f,1,1,1,1,0)
+  }
+  for(let q=0;q<2;q++)for(const {i,j} of faces[0].points)
+    base.add(tx+.58*(i-.5),y+.965-.38*j,tz+.58*(q?.5-i:i-.5),TORCH,i,j*.436,6,1,1,1,1,0)
+}
 function meshChunk(cx,cz,wetOnly=false){
   let x0=cx*NEAR-B,z0=cz*NEAR-B, hi=1;
   for(let z=z0;z<z0+NEAR;z++)for(let x=x0;x<x0+NEAR;x++){
@@ -4358,14 +4400,7 @@ function meshChunk(cx,cz,wetOnly=false){
         const sticky=pistonItem(get(x-dx,y-dy,z-dz))===STICKY;
         drawPistonHead(base,x-dx,y-dy,z-dz,dir,sticky,1,oc);continue
       }
-      if(tile===TORCH){
-        // Manche en volume puis deux faces croisées pour la flamme.
-        for(let f=0;f<6;f++)for(const {p,i,j} of faces[f].points)
-          base.add(x+.427+p[0]*.146,y+p[1]*.59,z+.427+p[2]*.146,tile,.38+i*.24,.44+j*.555,f,1,1,1,1,oc);
-        for(let q=0;q<2;q++)for(const {i,j} of faces[0].points)
-          base.add(x+.21+.58*i,y+.965-.38*j,z+.21+.58*(q?1-i:i),tile,i,j*.436,6,1,1,1,1,oc);
-        continue
-      }
+      if(isTorch(tile)){meshTorch(x,y,z,tile);continue}
       if(plant(tile)){
         for(let q=0;q<2;q++)for(let {i,j} of faces[0].points)base.add(x+.08+.84*i,y+(1-j)*(tile===18?.83:1),z+.08+.84*(q?1-i:i),tile,i,j,6,1,1,1,1,oc);
         continue
@@ -4546,6 +4581,46 @@ function airborne(t,cam,day,weather){
     }
   }
 }
+// Fissures en pixels sur la face visée. Le relief et la sauvegarde restent
+// intacts jusqu'à la fin du geste.
+const crackPixels=(()=>{
+  const pixels=new Map();
+  function line(delay,...path){
+    for(let i=1;i<path.length;i++){
+      const [x,y]=path[i-1],[u,v]=path[i],n=max(abs(u-x),abs(v-y));
+      for(let j=0;j<=n;j++){
+        const a=Math.round(mix(x,u,j/n)),b=Math.round(mix(y,v,j/n));
+        const start=delay+(.98-delay)*(i-1+j/n)/(path.length-1);
+        const key=a+32*b;
+        if(!pixels.has(key)||pixels.get(key).start>start)pixels.set(key,{a,b,start})
+      }
+    }
+  }
+  line(.03,[15,16],[13,13],[10,12],[10,9],[7,7],[6,3],[2,1]);
+  line(.05,[15,16],[18,16],[19,12],[23,11],[24,7],[27,6],[30,3]);
+  line(.06,[15,16],[16,20],[13,22],[13,26],[10,27],[9,30]);
+  line(.2,[18,16],[21,19],[24,20],[26,24],[30,25]);
+  line(.27,[13,13],[8,16],[5,15],[1,18]);
+  line(.47,[16,20],[20,23],[19,26],[22,30]);
+  line(.54,[19,12],[17,9],[18,5],[16,1]);
+  line(.62,[13,22],[9,23],[6,21],[2,22]);
+  return [...pixels.values()].sort((a,b)=>a.start-b.start)
+})();
+function drawCracks(hit,progress){
+  const face=faces.find(f=>f.n.every((n,i)=>n===hit.n[i]));
+  if(!face)return;
+  const [o,u,,v]=face.points,origin=[hit.x,hit.y,hit.z];
+  const corner=origin.map((n,i)=>n+o.p[i]+face.n[i]*.003);
+  const a=u.p.map((n,i)=>(n-o.p[i])/32),b=v.p.map((n,i)=>(n-o.p[i])/32);
+  for(const dot of crackPixels){
+    if(dot.start>progress)break;
+    for(const {i,j} of face.points){
+      const s=dot.a+i,t=dot.b+j;
+      soft.add(corner[0]+s*a[0]+t*b[0],corner[1]+s*a[1]+t*b[1],corner[2]+s*a[2]+t*b[2],
+        -4,i,j,0,1,.075,.035,.075,.51+.38*progress)
+    }
+  }
+}
 function landscape(t,dt,camera,day,weather){
   for(const [k,motion] of doorMotions)drawDoor(k,cells[k],doorProgress(motion,t),true);
   for(const motion of pistonMotions.values())drawPistonMotion(t,motion);
@@ -4599,6 +4674,7 @@ function landscape(t,dt,camera,day,weather){
     let s=min(p.life,p.size);box(p.x,p.y,p.z,s,s,s,p.hex,t*4,p.bright?-6:0,p.bright?1:0)
   }
   if(hit&&!clean&&camera.external!==2){
+    if(mining&&opaque(hit.b))drawCracks(hit,mining.progress);
     const {x,y,z}=hit;
     const [cx,cy,cz,...size]=targetBounds(hit.b);
     for(let i=0;i<3;i++)for(let a of [-.501,.501])for(let b of [-.501,.501]){
@@ -4745,7 +4821,7 @@ function render(cam,t,dt,day,range=202){
   gl.enable(gl.CULL_FACE);draw(translucent);
   if(playing&&!paused&&!clean&&!cam.external){
     const id=hotbar[selected];
-    if(handModel(id))drawWeapon(id,day,t,w/h);
+    if(handModel(id)||!id&&mining)drawWeapon(id,day,t,w/h);
     else if(fine&&w/h>1)heldItem(day,t,w/h)
   }
   gl.bindVertexArray(null)
@@ -5047,7 +5123,12 @@ function drawWeapon(id,day,t,aspect){
   const bow=id===BOW,bolt=id===CROSSBOW;
   let x,y,yaw,pitch,roll;
   const span=min(1,aspect/.99);
-  if(id===TORCH){
+  if(!id){
+    const punch=sin(PI*clamp((t-swing)/.31,0,1));
+    x=.58-.42*punch;y=-.67+.49*punch;
+    yaw=-.34;pitch=-.42-.56*punch;roll=.08+.43*punch;
+    grip(0)
+  }else if(id===TORCH){
     const jab=sin(PI*clamp((t-swing)*4.2,0,1));
     x=.663-.134*jab;y=-.688+.036*jab;
     yaw=-.43;pitch=-.11-.58*jab;roll=.19+.36*jab;
@@ -5855,7 +5936,7 @@ function loadWorld(i){
  fauna.restore(world.animals);
  buildAll();
  particles.length=actions.length=redo.length=0;changed=false;hit=null;
- mineUntil=0;$('#loot').hidden=true;
+ stopHand();$('#loot').hidden=true;
  selected=world.selected;hotbar.splice(0,9,...(world.survival?world.pack.bar:world.bar));clockHour=world.clock;
  resetHunt(world.health);
  if(world.pose)Object.assign(avatar,world.pose,{vy:0,ground:false});
@@ -5882,7 +5963,7 @@ function slot(v,i,onClick){
  b.onclick=onClick;return b
 }
 function choose(i){
- if(selected!==(i+9)%9){cancelAim();hand=null;fighting=false}
+ if(selected!==(i+9)%9){cancelAim();stopHand()}
  selected=(i+9)%9;
  $$('#slots .slot').forEach((b,j)=>b.classList.toggle('selected',j===selected));
  const id=hotbar[selected];
@@ -6130,7 +6211,7 @@ function targetBounds(b){
    return [.5,h/2,.5,1,h,1]
  }
  const t=circuitType(b),d=wallDir(b),nx=abs(d)===1?d:0,nz=nx?0:d/N;
- const [w,h,depth]=isLadder(b)?[.88,1,.20]:t===RED_TORCH?[.42,.96,.54]:t===RED_BUTTON?[.65,.62,.36]:[.66,.97,t===LEVER_ON?.66:.87];
+ const [w,h,depth]=isWallTorch(b)?[.46,.92,.6]:isLadder(b)?[.88,1,.20]:t===RED_TORCH?[.42,.96,.54]:t===RED_BUTTON?[.65,.62,.36]:[.66,.97,t===LEVER_ON?.66:.87];
  return [.5+nx*(depth-1)/2,.5,.5+nz*(depth-1)/2,nx?depth:w,h,nz?depth:w]
 }
 function hitThinBlock(v,b,pos,unit,range){
@@ -6160,7 +6241,7 @@ function trace(origin=eye(),direction=null,range=7.5,wallsOnly=false){
  let next=v.map((i,k)=>unit[k]===0?Infinity:((unit[k]>0?i+1:i)-pos[k])/unit[k]);
  let n=[0,0,0],currentFlow=null;
  const start=get(...v);
- if(isPanel(start)||!wallsOnly&&(isLadder(start)||hotbar[selected]!==LIGHTER&&isWall(start))){
+ if(isPanel(start)||!wallsOnly&&(isLadder(start)||hotbar[selected]!==LIGHTER&&mounted(start))){
    const part=hitThinBlock(v,start,pos,unit,range);
    if(part)return wallsOnly?part.distance:part
  }
@@ -6173,7 +6254,7 @@ function trace(origin=eye(),direction=null,range=7.5,wallsOnly=false){
    let b=get(...v);
    if(!b)continue;
    if(isPanel(b)||mounted(b)){
-     if(mounted(b)&&(wallsOnly||isWall(b)&&hotbar[selected]===LIGHTER))continue;
+     if(mounted(b)&&(wallsOnly||!isLadder(b)&&hotbar[selected]===LIGHTER))continue;
      const part=hitThinBlock(v,b,pos,unit,range);
      if(part)return wallsOnly?part.distance:part;
      continue
@@ -6263,9 +6344,59 @@ function revert(reverse){
  if(!act){toast(reverse?'Aucune action à annuler':'Aucune action à rétablir',1200);return}
  if(applyChanges(act,reverse)){to.push(from.pop());effect(0,reverse?.84:1.1,.55);hit=trace()}
 }
-let mineUntil=0;
+// Le compteur n'existe que pendant une pression continue en Survie.
+// Une même porte ou un même piston peut être visé par ses deux parties.
+function miningBase(info){
+  const k=index(info.x,info.y,info.z),b=info.b;
+  if(isDoor(b))return doorBase(k);
+  return isPiston(b)&&b>=PISTON_HEAD?pistonPartner(k):k
+}
+const mineGauge=$('#mineGauge'),mineFill=$('#mineFill'),mineClock=$('#mineClock');
+let mining=null;
+function cancelMining(){
+  mining=null;mineGauge.hidden=true
+}
+function stopHand(){
+  hand=null;fighting=false;cancelMining()
+}
+function beginMining(k,b,held){
+  const start=performance.now(),duration=1000*miningTime(b,held);
+  mining={k,b,held,start,duration,nextStrike:start,progress:0};
+  $('#mineBlock').textContent=itemName(pickedItem(b));
+  mineGauge.hidden=false;
+  showMining(start)
+}
+function showMining(now){
+  const m=mining;
+  m.progress=clamp((now-m.start)/m.duration,0,1);
+  mineFill.style.transform='scaleX('+m.progress+')';
+  const remaining=Math.ceil((1-m.progress)*m.duration/100)/10;
+  const time=remaining.toFixed(1).replace('.',',')+' s';
+  if(mineClock.textContent!==time)mineClock.textContent=time;
+  if(now>=m.nextStrike){
+    swing=elapsed;toolSwing();
+    m.nextStrike=now+max(270,min(410,m.duration/3))
+  }
+}
+function stepMining(now,info){
+  const m=mining;
+  if(!m)return;
+  if(!playing||paused||!world.survival||hand!==0||hotbar[selected]!==m.held){stopHand();return}
+  if(!info||miningBase(info)!==m.k||cells[m.k]!==m.b||movingBlocks.has(m.k)||pistonMotions.has(m.k)){
+    cancelMining();nextHand=now;return
+  }
+  if(now-m.start<m.duration){showMining(now);return}
+  cancelMining();
+  // Revérifier la visée et les conditions de récolte au dernier coup.
+  interact(0,m);
+  nextHand=now+100
+}
+function releaseHand(){
+  // La relâche peut arriver entre deux images juste après la fin des cinq secondes.
+  if(mining)stepMining(performance.now(),trace());
+  stopHand()
+}
 function canMine(id,tool){
-  if(elapsed+.0001<mineUntil)return false;
   if(liquid(id)){toast('Utilise un seau vide sur la source.',1500);return false}
   const tier=id===OBSIDIAN?4:id===26?3:id===25||id===RED_ORE||id===IRON_ORE?2:
     isPanel(id)&&panelMaterial(id)===1||[3,11,21,29,38,39,40,42,COAL_ORE,SANDSTONE,REDROCK,OCHRE].includes(id)?1:0;
@@ -6281,10 +6412,21 @@ function toolSwing(){
   void hand.offsetWidth;
   hand.classList.add('chop')
 }
+// Durées en secondes. Seul l'outil adapté accélère la récolte.
+const toolTimeFactor=[1,.5,.3,.2,.12]; // main, bois, pierre, cuivre, cristal
+const rockTime={
+  [COAL_ORE]:4.5,[IRON_ORE]:4.5,[RED_ORE]:4.5,25:4.5,
+  26:10, // veine de cristal
+  39:15, // bloc de cristal assemblé
+  [OBSIDIAN]:18
+};
 function miningTime(id,tool){
-  if(plant(id)||foliage(id))return .12;
-  const type=isPanel(id)&&!panelMaterial(id)||[5,8,14,36,41,44,CACTUS].includes(id)?1:[1,2,4,12,20,24,DRYGRASS,MUD].includes(id)?2:0;
-  return (type===1?.7:type===2?.35:.63)/(toolType(tool)===type?1.32+rankOf(tool)*.62:1)
+  if(plant(id)||foliage(id))return .16;
+  const wood=isPanel(id)&&!panelMaterial(id)||[5,8,14,BENCH,41,CHEST,CACTUS].includes(id);
+  const soil=[1,2,4,12,20,24,DRYGRASS,MUD].includes(id);
+  const type=wood?1:soil?2:0;
+  const base=wood?5:soil?1.25:(rockTime[id]??3);
+  return Math.round(base*(toolType(tool)===type?toolTimeFactor[rankOf(tool)]:1)*1000)/1000
 }
 function lootNote(id,n){
   const el=$('#loot');el.classList.remove('drops');el.replaceChildren(blockIcon(id));
@@ -6354,7 +6496,7 @@ function sourceHint(id){
   if(id===PISTON||id===STICKY)return 'Aller-retour au clic. Reste déployé sous courant. '+
     (id===STICKY?'Ramène un bloc à la coupure.':'Pousse jusqu’à 12 blocs.');
   if(id===SLIME_BLOCK)return 'Rebondis en tombant dessus. Les rebonds diminuent à chaque saut. Maintiens Maj à l’atterrissage pour les arrêter.';
-  if(id===TORCH)return 'Tiens-la en main ou pose-la pour éclairer la nuit et faire reculer les monstres.';
+  if(id===TORCH)return 'Fixe la torche au mur ou pose-la au sol. Sa lumière empêche les apparitions. Un monstre qui te poursuit déjà peut entrer dans la lumière.';
   if(id===102)return 'L’araignée tisseuse donne deux cordes en Survie. Tu peux aussi tresser des fibres ou découper du cuir.';
   if(id===EXPLOSIVE)return 'Allume la caisse au briquet ou à distance par redstone. Recule de 6 blocs en 4 s. L’eau éteint la mèche.';
   if(rawLoot(id)){
@@ -6368,13 +6510,14 @@ function sourceHint(id){
   if(id===BOW)return 'Maintiens le clic gauche ou R et relâche pour tirer. Une flèche à pleine tension inflige 4 dégâts.';
   if(id===CROSSBOW)return 'Un clic pour armer, un autre pour tirer. Un carreau inflige 5 dégâts.';
   if(id===ARROW||id===BOLT)return 'Munition pour '+(id===ARROW?'l’arc':'l’arbalète')+'. Garde-la dans ton sac, elle sera utilisée automatiquement.'+(id===ARROW?' Les squelettes archers en donnent trois.':'');
-  if(id===5)return 'Coupe un arbre. Au four, un tronc donne deux charbons de bois en 5 s.';
+  if(id===5)return 'À mains nues, maintiens la coupe pendant 5 s. Une hache accélère la coupe. Au four, un tronc donne deux charbons de bois en 5 s.';
   if(id===COAL_ORE)return 'Extrais le charbon avec une pioche en bois ou mieux.';
   if(id===COAL)return 'Extrait des filons noirs dans la roche. Chauffe le four pendant 40 s.';
   if(id===103)return 'Fabriqué à partir de troncs au four. Chauffe le four pendant 40 s.';
   if(id===3)return 'Sous la terre, avec une pioche en bois ou mieux.';
   if(id===25)return 'Veines cuivrées en sous-sol. Pioche en pierre ou mieux.';
-  if(id===26)return 'Veines turquoise en sous-sol. Pioche en cuivre ou mieux.';
+  if(id===26)return 'Veines turquoise en sous-sol. Compte 2 s avec la pioche en cuivre et 1,2 s avec celle en cristal.';
+  if(id===39)return 'Le cristal assemblé est plus dur que le minerai. Compte 3 s avec la pioche en cuivre et 1,8 s avec celle en cristal.';
   if(id===34)return 'Pioche en cristal pour extraire l’obsidienne.';
   if(id===4)return 'Ramasse du sable au bord de l’eau.';
   if(id===SANDSTONE)return 'Cherche sous le sable du désert avec une pioche en bois ou mieux.';
@@ -6391,12 +6534,13 @@ function sourceHint(id){
   if(id===BENCH)return 'Pose cet établi puis approche-toi pour accéder à la grille 3 × 3.';
   if(id===KILN)return 'Pose ce four et clique dessus avec le bouton droit pour cuire tes matériaux.';
   if(id===CHEST)return 'Pose le coffre puis utilise le clic droit pour ouvrir sa réserve.';
-  if(id===43||id===19)return 'La lumière repousse les monstres en Survie.';
+  if(id===43||id===19)return 'Les monstres ne peuvent pas apparaître dans la zone éclairée, mais ils peuvent y entrer.';
   if(plant(id)||foliage(id))return 'À cueillir dans la vallée.';
   if(id===12)return 'Cherche la neige en haut des montagnes.';
   if(id===2)return 'Creuse juste sous l’herbe.';
   if(equipment(id)){
-    const info=['Extrait les minerais.','Accélère la coupe du bois.','Accélère la récolte de terre et de sable.','Inflige '+(1+Math.ceil(rankOf(id)*.75))+' points de dégâts.'];
+    const time=block=>Number(miningTime(block,id).toFixed(3)).toLocaleString('fr-FR')+' s';
+    const info=['Roche en '+time(3)+'. Extrait les minerais.','Tronc en '+time(5)+' au lieu de 5 s à mains nues.','Terre et sable en '+time(2)+'.','Inflige '+(1+Math.ceil(rankOf(id)*.75))+' points de dégâts.'];
     return (info[toolType(id)]||'Absorbe une partie des coups une fois équipé.')+' Durabilité '+durability(id)+'.'
   }
   return ''
@@ -6887,15 +7031,18 @@ function togglePiston(k,returning=null,wired=false){
   effect(0,opening?.87:1.13,.53);hit=trace();
   return true
 }
-const minedItem=b=>isLadder(b)?LADDER:isHatch(b)?panelItem(b):isDoor(b)?(doorTop(b)?0:doorItems[doorMaterial(b)]):isPiston(b)?pistonItem(b):b===COAL_ORE?COAL:b===RED_ORE?REDSTONE:circuitItem(b);
-function interact(which){
+const pickedItem=b=>isTorch(b)?TORCH:isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
+const minedItem=b=>isDoor(b)&&doorTop(b)?0:b===COAL_ORE?COAL:b===RED_ORE?REDSTONE:pickedItem(b);
+function interact(which,finished=null){
  if(!playing||paused)return;
  const held=hotbar[selected];
+ if(finished&&(!world.survival||held!==finished.held||fighting))return;
  if(which===0&&ranged(held))return;
  if(which===0&&(toolType(held)===3||fighting)){attackNearby();return}
  if(which===0){
    const target=combatTarget(!fine);
    if(target){
+     if(finished)return;
      if(target.distance<=reach)strikeTarget(target);
      else toast('Rapproche-toi pour frapper.',1100);
      return
@@ -6906,11 +7053,12 @@ function interact(which){
  const info=trace();if(!info)return;
  let {x,y,z,b,n}=info;
  let k=index(x,y,z);
- if(isPanel(b)){
-   if(which===2&&held!==LIGHTER&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
-     useDoor(isHatch(b)?k:doorBase(k));return true
-   }
-   if(which!==2&&isDoor(b)&&doorTop(b)){y--;k-=L;b=cells[k]}
+ if(which!==2){
+   k=miningBase(info);if(k<0)return;
+   x=(k&255)-B;y=k>>16;z=(k>>8&255)-B;b=cells[k]
+ }
+ if(which===2&&isPanel(b)&&held!==LIGHTER&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
+   useDoor(isHatch(b)?k:doorBase(k));return true
  }
  if(which===2&&circuitControl(b)&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
    useCircuit(k,b);return true
@@ -6918,12 +7066,8 @@ function interact(which){
  if(isPiston(b)&&which===2&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
    togglePiston(k);return true
  }
- if(which!==2&&isPiston(b)&&b>=PISTON_HEAD){
-   k=pistonPartner(k);if(k<0)return;
-   x=(k&255)-B;y=k>>16;z=(k>>8&255)-B;b=cells[k]
- }
  if(which===1){
-   b=isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
+   b=pickedItem(b);
    if(world.survival&&!stock(b)){toast('Cet objet manque dans ton sac.',1300);return}
    let i=hotbar.indexOf(b);
    if(i<0){hotbar[selected]=b;refreshBelt()}else choose(i);
@@ -6942,7 +7086,11 @@ function interact(which){
  }else if(which===0){
    if(y===0){toast('Tu as atteint le fond du monde.',1500);return}
    if(flow[index(x,y,z)]){toast('Vise la source pour arrêter le courant.',1400);return}
-   if(world.survival&&!canMine(b,held))return;
+   if(world.survival){
+     if(!canMine(b,held))return true;
+     if(!finished){beginMining(k,b,held);return}
+     if(finished.k!==k||finished.b!==b)return
+   }
    list.push([x,y,z,b,0]);
    const collectParts=base=>{
      for(const q of attachments(base))list.push([(q&255)-B,q>>16,(q>>8&255)-B,flow[q]?underlying(q):cells[q],0])
@@ -6959,7 +7107,8 @@ function interact(which){
  }else{
    let id=held===111?WATER:held===112?LAVA:held;
    if(!palette.includes(id)||!stock(held)){toast('Choisis un bloc à poser dans ton inventaire.',1400);return}
-   const replaceGrass=circuitPiece(id)&&plant(b)&&!isLadder(b)&&!circuitPiece(b)&&b!==TORCH;
+   const replaceGrass=(circuitPiece(id)||id===TORCH)&&plant(b)&&!isLadder(b)&&!circuitPiece(b)&&!isTorch(b);
+   if(id===TORCH&&n[1]<0&&!replaceGrass){toast('Vise le dessus ou le côté d’un bloc solide.',1300);return}
    if(canMount(id)&&solid(b)&&n[1]===0)id=mountId(id,sides.indexOf(n[0]+n[2]*N));
    if(id===LADDER){
      if(isLadder(b)){
@@ -6970,14 +7119,15 @@ function interact(which){
        if(!solid(b)||n[1]!==0){toast('Vise le côté d’un bloc solide pour fixer l’échelle.',1500);return}
        id+=sides.indexOf(n[0]+n[2]*N);x+=n[0];z+=n[2]
      }
-   }else if(!replaceGrass&&!(id===b&&flow[index(x,y,z)])&&(!plant(b)||plant(id)||isLadder(b)||circuitPiece(b))){x+=n[0];y+=n[1];z+=n[2]}
+   }else if(!replaceGrass&&!(id===b&&flow[index(x,y,z)])&&(!plant(b)||plant(id)||mounted(b)||circuitPiece(b))){x+=n[0];y+=n[1];z+=n[2]}
    if(!inside(x,y,z)){toast('Limite du monde atteinte.',1400);return}
    let at=get(x,y,z);
    if(isLadder(id)&&(y<1||at&&!bladeTypes.includes(at))){toast('Laisse une case libre devant le mur.',1200);return}
-   if(solid(at)||mounted(at)||isWall(id)&&circuitPiece(at)||at===id&&!flow[index(x,y,z)])return;
+   if(solid(at)||mounted(at)||at===id&&!flow[index(x,y,z)])return;
+   if(isTorch(id)&&liquid(at)||isTorch(at)&&plant(id)||(isWall(id)||isTorch(id))&&circuitPiece(at))return;
    const base=supportOf(index(x,y,z),id),support=cells[base];
    if(plant(id)&&(base<0||!solid(support)||isPanel(support)||isPiston(support)&&support>=PISTON_HEAD||movingBlocks.has(base))){
-     toast(isLadder(id)?'Il faut un mur derrière l’échelle.':circuitPiece(id)?'Pose ce composant sur un bloc solide.':id===TORCH?'Pose la torche sur un bloc solide.':'Choisis un sol pour cette plante.',1400);return
+     toast(isLadder(id)?'Il faut un mur derrière l’échelle.':circuitPiece(id)?'Pose ce composant sur un bloc solide.':isTorch(id)?'Fixe la torche sur le dessus ou le côté d’un bloc solide.':'Choisis un sol pour cette plante.',1400);return
    }
    if(isHatch(id)){
      if(y<1||at&&!bladeTypes.includes(at)){toast('Il faut une case libre pour poser la trappe.',1400);return}
@@ -7012,7 +7162,6 @@ function interact(which){
          if(item)adjust(item,block===RED_ORE?4:1)
        }
        if(toolType(held)>=0)consumeWear(held);
-       mineUntil=elapsed+miningTime(b,held);
        lootNote(minedItem(b),b===RED_ORE?4:1)
      }else{
        adjust(held,-1);
@@ -7024,16 +7173,17 @@ function interact(which){
      recordAction(list)
    }
    effect(which===0?1:0,.93+Math.random()*.17);
-   if(!which){burst(x,y,z,isLadder(b)?8:isPanel(b)?(panelMaterial(b)?11:8):isPiston(b)?pistonItem(b):circuitItem(b));toolSwing()}
+   if(!which){burst(x,y,z,isLadder(b)?8:isPanel(b)?(panelMaterial(b)?11:8):pickedItem(b));toolSwing()}
    hit=trace()
  }
 }
 function useHand(which,source=which){
+ stopHand();
  const held=hotbar[selected];
  if(which===0&&ranged(held)){beginAim(source);return}
  fighting=which===0&&!!combatTarget(!fine);
  if(interact(which)||which===2&&(isPiston(held)||isPanel(held)))return;
- if(paused||which===1||liquid(held)||which===2&&(itemNames[held]||circuitControl(held)))return;
+ if(paused||which===1||which===2&&(liquid(held)||itemNames[held]||circuitControl(held)))return;
  hand=which;nextHand=performance.now()+360
 }
 
@@ -7633,6 +7783,7 @@ function drawBeast(m,t,box,glowEye){
 
 /* Cimes de nuit. Les rencontres sont temporaires, le mode et la vie suivent le monde. */
 const fullHealth=8,reach=4.4,monsters=[],ZOMBIE=6,BLOB=7;
+const minSpawnDistance=30,maxSpawnDistance=42;
 const breeds=[
   {name:'Brisecorne',height:1.93,r:.43,size:.61,speed:1.72,life:4,damage:2,delay:2.1,color:0xffae38},
   {name:'Ombreloup',height:1.06,r:.34,size:.55,speed:3.16,life:2,damage:1,delay:1.55,color:0x32ffdf},
@@ -7661,10 +7812,10 @@ const lootGuide=[
 const isNight=()=>clockHour>=19||clockHour<6;
 const isHunting=()=>prefs.monsters&&isNight();
 function resetHunt(health=fullHealth){
+  stopHand();
   monsters.length=0;
   shots.length=0;cancelAim();archery.cool=0;archery.kick=swing=-2;
   Object.assign(hunt,{health,timer:0,blobTimer:0,active:false,damage:0,regen:6,grace:0,cool:0,mark:0,ward:false,target:null});
-  fighting=false
 }
 function moonDust(m,count=10){
   const b=breeds[m.kind];
@@ -7704,6 +7855,17 @@ function sight(from,x,y,z){
   const dx=x-from.x,dy=y-from.y,dz=z-from.z,d=hypot(dx,dy,dz);
   return d<.01||trace(from,[dx/d,dy/d,dz/d],d,true)>=d-.001
 }
+// Même sphère d'exclusion pour toutes les espèces. La mesure utilise la
+// position finale des pieds, après arrondi de la colonne et choix du terrain.
+function spawnAllowed(x,y,z,height){
+  const distance=hypot(x-avatar.x,y-avatar.y,z-avatar.z);
+  if(distance<minSpawnDistance||distance>maxSpawnDistance)return false;
+  const i=floor(x),k=floor(z);
+  for(let j=floor(y);j<=floor(y+height-.0001);j++){
+    if(!inside(i,j,k)||glow[index(i,j,k)]>0)return false
+  }
+  return !nearestTorch({x,y,z})
+}
 function spawnMonster(kind,angle){
   const p=avatar,b=breeds[kind],cam=eye();
   const blob=kind===BLOB;
@@ -7711,7 +7873,9 @@ function spawnMonster(kind,angle){
   let fallback;
   for(let i=0;i<(blob?64:36);i++){
     const a=angle+(i<8?(Math.random()-.5)*.37:i*2.4);
-    const dist=blob?6+Math.random()*6:(i<8?9:13)+Math.random()*5;
+    // Explorer aussi les colonnes proches en montagne ou au fond d'un puits.
+    const dist=i>=8&&i%3===0?minSpawnDistance*sqrt(Math.random()):
+      mix(minSpawnDistance,i<8?35:maxSpawnDistance,Math.random());
     const x=floor(p.x+sin(a)*dist)+.5,z=floor(p.z-cos(a)*dist)+.5;
     if(abs(x)>B-1||abs(z)>B-1)continue;
     if(blob&&biomeAt(x,z)!==MARSH)continue;
@@ -7720,12 +7884,12 @@ function spawnMonster(kind,angle){
     const floating=blob&&tile===WATER;
     if((!solid(tile)&&!drowned&&!floating)||foliage(tile)||burning.has(index(floor(x),ground,floor(z))))continue;
     const y=drowned?ground:floating?ground+.72:ground+1+(kind===2?1.27:0);
-    if(y+b.height>=H||lightAt(x,y,z)||blocked(x,y,z,b.r,b.height))continue;
+    if(y+b.height>=H||!spawnAllowed(x,y,z,b.height)||blocked(x,y,z,b.r,b.height))continue;
     if(monsters.some(m=>(x-m.x)**2+(z-m.z)**2<12))continue;
     const yaw=Math.atan2(p.x-x,p.z-z),phase=Math.random()*PI*2;
     const m={kind,x,y,z,yaw,phase,drowned,life:b.life,stride:phase,moving:false,attack:0,hurt:0,
       wait:1.1,wind:0,retreat:0,vy:0,think:1.8+Math.random()*2,heading:yaw,
-      path:[],plan:0,heat:0};
+      path:[],plan:0,heat:0,aggro:false};
     fallback??=m;
     if(i<14&&!sight(cam,x,y+b.height*.6,z))continue;
     fallback=m;break
@@ -7887,7 +8051,10 @@ function damageMonster(m,damage=1){
 }
 function hurtTarget(m,damage){
   hunt.mark=.18;
-  if(m.kind===3&&world.survival)m.provoked=22;
+  if(world.survival){
+    m.aggro=true;
+    if(m.kind===3)m.provoked=22
+  }
   damageMonster(m,damage);
   if(world.survival)refreshBelt();
   effect(1,.86,.54);
@@ -7919,7 +8086,7 @@ function defeat(m){
   button('Menu principal',home)
 }
 function hitPlayer(m,power=0){
-  if(!world.survival||hunt.grace>0||m&&(hunt.ward||hunt.damage>0))return;
+  if(!world.survival||hunt.grace>0||m&&hunt.damage>0)return;
   const p=world.pack,score=protectionScore(p);
   let damage=m?breeds[m.kind].damage:power;
   if(score){
@@ -8135,7 +8302,8 @@ function spiderLeap(m,dt,chase,dx,dz,d){
 function updateBeast(m,dt){
   const p=avatar,b=breeds[m.kind],night=isHunting();
   const dx=p.x-m.x,dz=p.z-m.z,d=hypot(dx,dz),dy=p.y+.93-m.y-b.height*.5;
-  if(d>45||abs(dy)>36||!freeFor(m,m.x,m.y,m.z)){
+  const distance=hypot(d,p.y-m.y);
+  if(distance>45||!freeFor(m,m.x,m.y,m.z)){
     monsters.splice(monsters.indexOf(m),1);return
   }
   m.hurt=max(0,m.hurt-dt*4.2);m.attack=max(0,m.attack-dt*3.7);
@@ -8152,10 +8320,14 @@ function updateBeast(m,dt){
       if(m.life<=0)return
     }
   }
-  const lamp=nearestTorch(m);
   const hostile=world.survival&&hunt.grace<=0&&(night||m.kind!==3||m.provoked>0);
-  const retreat=!!lamp||m.retreat>0||hunt.ward&&d<7;
-  const chase=hostile&&!hunt.ward&&!retreat&&d<29;
+  // La lumière décourage une nouvelle poursuite. Un monstre déjà lancé
+  // garde sa cible dans la lumière, même après le recul d'un coup reçu.
+  if(!hostile||distance>maxSpawnDistance)m.aggro=false;
+  const lamp=m.aggro?null:nearestTorch(m);
+  if(!m.aggro&&hostile&&distance<29&&!hunt.ward&&!lamp&&!lightAt(m.x,m.y,m.z))m.aggro=true;
+  const retreat=m.retreat>0||!!lamp||!m.aggro&&hunt.ward&&d<7;
+  const chase=m.aggro&&!retreat;
   if(m.kind===3&&spiderLeap(m,dt,chase,dx,dz,d))return;
   const visible=(height)=>sight({x:m.x,y:m.y+height,z:m.z},p.x,p.y+.93,p.z);
   const near=chase&&d<1.78&&abs(dy)<1.17&&visible(b.height*.5);
@@ -8217,7 +8389,7 @@ function stepMonsters(dt){
     for(let i=0;i<nightAngles.length;i++)if(!monsters.some(m=>m.kind===i))spawnMonster(i,avatar.yaw+nightAngles[i]);
     if(world.survival){
       tutorialEnd=0;$('#tutorial').style.opacity='0';
-      toast(hunt.grace>0?'Tu es à l’abri pendant 12 secondes.':'La nuit tombe. Tiens une torche pour repousser les monstres.',3200)
+      toast(hunt.grace>0?'Tu es à l’abri pendant 12 secondes.':'La nuit tombe. Éclaire ton abri pour éviter les apparitions.',3200)
     }
   }else if(!night&&hunt.active){
     hunt.active=false;hunt.timer=0;
@@ -8266,7 +8438,8 @@ function huntHud(){
       hearts.setAttribute('aria-label',value);
       for(let i=0;i<fullHealth;i++)hearts.children[i].classList.toggle('full',i<hunt.health)
     }
-    const message=hunt.grace>0?'Abri · '+Math.ceil(hunt.grace)+' s':hunt.ward?'À l’abri':'';
+    const message=hunt.grace>0?'Abri · '+Math.ceil(hunt.grace)+' s':
+      hunt.ward?(monsters.some(m=>m.aggro)?'Poursuite en cours':'Zone éclairée'):'';
     if($('#protection').textContent!==message)$('#protection').textContent=message
   }
   $('#impact').style.opacity=clamp((hunt.damage-.67)*2,0,1);
@@ -8274,6 +8447,7 @@ function huntHud(){
   const held=hotbar[selected],shooting=ranged(held),blade=toolType(held)===3;
   aimingHud(held);
   const aim=combatTarget(!shooting&&!fine);
+  if(aim&&mining)stopHand();
   const target=hunt.target=aim?.m?aim:null;
   const close=!!target&&target.distance<=reach;
   targetBox.hidden=!target;
@@ -8317,7 +8491,7 @@ let clean=false,onBack, tutorialEnd=0,lastSave=0,stamp=0,previousLock=false;
 const fine=matchMedia('(pointer:fine)').matches;
 function clearKeys(){
  cancelAim();
- keys.clear();hand=null;fighting=false;drag=false;stick.x=stick.z=0;$('#nub').style.transform=''
+ keys.clear();stopHand();drag=false;stick.x=stick.z=0;$('#nub').style.transform=''
 }
 function display(){
  $('#home').hidden=playing;$('#tools').hidden=playing&&!paused||!!dialog&&dialog!=='pause';
@@ -8349,7 +8523,7 @@ function home(){
 }
 function noLock(){
  if(playing&&!paused&&!document.pointerLockElement){
-  $('#tutorial').textContent='Fais glisser la vue pour regarder autour de toi. Clique pour casser ou poser.';
+  $('#tutorial').textContent='Fais glisser la vue pour regarder autour de toi. '+(world.survival?'Maintiens le clic gauche pour récolter. Clic droit pour poser.':'Clique pour casser ou poser.');
   $('#tutorial').style.opacity='1';tutorialEnd=performance.now()+5200
  }
 }
@@ -8367,7 +8541,8 @@ function play(){
  $('#toast').hidden=true;
  if(first){
    const special=(world.survival?'<kbd>R</kbd> Frapper':'<kbd>F</kbd> Vol')+'　 <kbd>C</kbd> Artisanat';
-   $('#tutorial').innerHTML=fine?'<kbd>ZQSD</kbd> ou <kbd>WASD</kbd> Se déplacer　 <kbd>Espace</kbd> Sauter　 '+special+'　 <kbd>E</kbd> Inventaire<br>Clic gauche · Casser　 Clic droit · Poser　 <kbd>I</kbd> Personnage　 <kbd>V</kbd> Vue　 <kbd>Échap</kbd> Pause':'Glisse pour regarder · − Casser · + Poser · ↑ Sauter · ••• Inventaire';
+   const dig=world.survival?'Maintenir pour récolter':'Casser';
+   $('#tutorial').innerHTML=fine?'<kbd>ZQSD</kbd> ou <kbd>WASD</kbd> Se déplacer　 <kbd>Espace</kbd> Sauter　 '+special+'　 <kbd>E</kbd> Inventaire<br>Clic gauche · '+dig+'　 Clic droit · Poser　 <kbd>I</kbd> Personnage　 <kbd>V</kbd> Vue　 <kbd>Échap</kbd> Pause':'Glisse pour regarder · − '+dig+' · + Poser · ↑ Sauter · ••• Inventaire';
    tutorialEnd=performance.now()+(fine?10500:6200);
    effect(0,1.3,.44)
  }
@@ -8542,9 +8717,11 @@ function controls(){
  list.push(['Artisanat','C'],['Ouvrir un atelier','Clic droit']);
  if(world?.biomes)list.push(['Carte des biomes','M']);
  for(let [a,b] of list){node('span',grid,'',a);node('kbd',grid,'',b)}
+ node('p',undefined,'hint','En Survie, maintiens le clic gauche ou le bouton − sur le même bloc jusqu’à la fin de la jauge. Un tronc demande 5 s à mains nues. Utilise une hache pour le bois, une pelle pour la terre et une pioche pour la roche. Les outils gagnent en vitesse du bois à la pierre, puis au cuivre et au cristal.');
  node('p',undefined,'hint','En Survie, transforme deux troncs en huit planches. Fabrique un établi avec quatre planches et pose-le près de toi. Une planche donne les deux bâtons nécessaires à la première pioche. Les trois planches restantes forment sa tête.');
  node('p',undefined,'hint','Ouvre les recettes avec C et la fiche du personnage avec I pour t’équiper ou réparer tes pièces. Les ateliers fonctionnent à six blocs de distance. Maj + clic droit pose un bloc contre un atelier. L’annulation est réservée au Créatif.');
- node('p',undefined,'hint','En Survie, les monstres chassent de 19 h à 6 h. Dans les marais, les blobs attaquent aussi en plein jour. Zombies et squelettes brûlent au soleil, sauf sous un toit ou dans l’eau. Tiens ou pose une torche pour les repousser. En Créatif, ils restent pacifiques.');
+ node('p',undefined,'hint','En Survie, les monstres chassent de 19 h à 6 h. Dans les marais, les blobs attaquent aussi en plein jour. Zombies et squelettes brûlent au soleil, sauf sous un toit ou dans l’eau. En Créatif, ils restent pacifiques.');
+ node('p',undefined,'hint','Les monstres apparaissent à 30 blocs ou plus de toi, hauteur comprise, hors des zones éclairées. Pose une torche au sol ou sur un mur pour les tenir à distance. Si un monstre te poursuit déjà, il peut te suivre et t’attaquer dans la lumière.');
  node('p',undefined,'hint','En Survie, vise un animal ou un monstre puis frappe avec R, le clic gauche ou ⚔. Le butin va dans ton sac. Ouvre l’inventaire et choisis « Butins » pour découvrir les recettes.');
  node('p',undefined,'hint','Les chevrons du piston indiquent la poussée. Clic droit ou ↔ pour un aller-retour automatique. Maj + clic droit pose un bloc contre le piston. Le piston collant ramène le bloc qui touche son plateau.');
  node('p',undefined,'hint','Redstone · Vise le dessus ou un côté du bloc pour y fixer un levier, un bouton ou une torche de redstone. La torche s’éteint lorsque ce bloc reçoit du courant.');
@@ -9245,7 +9422,7 @@ function drawLootGuide(body){
     'Sa poudre entre dans les explosifs, les baumes et les lanternes violettes.',
     'Elle grimpe aux murs et bondit sur 4 blocs. Le jour, ses yeux virent au rouge si tu la frappes. La nuit, elle chasse.',
     'Il tire à distance et brûle en plein soleil. Un toit ou l’eau le protège.',
-    'Il explose en 2 s. Recule ou sors une torche. Bats-le avant l’explosion pour obtenir son noyau.',
+    'Il explose en 2 s. Éloigne-toi pour interrompre le compte à rebours. Bats-le avant l’explosion pour obtenir son noyau.',
     'Dans l’eau, il devient un zombie noyé et peut te poursuivre en plein jour. À découvert sur la rive, il brûle au soleil.',
     'Il bondit sur la vase et flotte sur l’eau. Il attaque jour et nuit. Son slime sert aux blocs rebondissants et aux pistons collants.'
   ];
@@ -9866,7 +10043,10 @@ scene.addEventListener('pointerdown',e=>{
  scene.setPointerCapture(e.pointerId);
  const shot=e.button===0&&e.pointerType!=='touch'&&ranged(hotbar[selected]);
  if(shot)beginAim(0);
- drag={x:e.clientX,y:e.clientY,id:e.pointerId,button:e.button,touch:e.pointerType==='touch',moved:0,shot}
+ // Sans capture du pointeur, un maintien immobile doit aussi permettre de miner.
+ const dig=world.survival&&!shot&&e.button===0&&e.pointerType!=='touch'&&toolType(hotbar[selected])!==3&&!combatTarget(!fine);
+ if(dig)useHand(0);
+ drag={x:e.clientX,y:e.clientY,id:e.pointerId,button:e.button,touch:e.pointerType==='touch',moved:0,shot,dig}
 });
 document.addEventListener('mousemove',e=>{
  if(locked&&playing&&!paused)look(e.movementX,e.movementY)
@@ -9874,16 +10054,17 @@ document.addEventListener('mousemove',e=>{
 scene.addEventListener('pointermove',e=>{
  if(!drag||paused||!playing||locked||e.pointerId!==drag.id)return;
  let dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.moved+=abs(dx)+abs(dy);
+ if(drag.dig&&drag.moved>=6)stopHand();
  look(dx,dy,drag.touch?.005:.004)
 });
 window.addEventListener('pointerup',e=>{
  if(drag&&e.pointerId===drag.id){
-    if(!drag.shot&&drag.moved<6&&!drag.touch)interact(drag.button);
+    if(!drag.shot&&!drag.dig&&drag.moved<6&&!drag.touch)interact(drag.button);
     drag=false
  }
- if(e.pointerType!=='touch'){releaseAim(e.button);hand=null;fighting=false}
+ if(e.pointerType!=='touch'){releaseAim(e.button);releaseHand()}
 });
-window.addEventListener('pointercancel',()=>{cancelAim();hand=null;fighting=false;drag=false});
+window.addEventListener('pointercancel',()=>{cancelAim();stopHand();drag=false});
 window.addEventListener('wheel',e=>{
  if(!playing||paused||!e.deltaY)return;
  e.preventDefault();choose(selected+Math.sign(e.deltaY))
@@ -9922,7 +10103,7 @@ window.addEventListener('keydown',e=>{
  if(code==='KeyC'){openCraft();return}
  if(code==='KeyP'){pause();return}
  if(code==='KeyF')toggleFlight();
- if(code==='KeyR'){if(ranged(hotbar[selected]))beginAim('R');else attackNearby()}
+ if(code==='KeyR'){stopHand();if(ranged(hotbar[selected]))beginAim('R');else attackNearby()}
  if(code==='KeyH'){clean=!clean;display()}
  if(code==='KeyV')cycleView();
  if(/^Digit[1-9]$/.test(code))choose(+code[5]-1);
@@ -9950,8 +10131,8 @@ for(let [id,action] of [['rise','Space'],['descend','ShiftLeft'],['breakBlock',0
   el.setPointerCapture(e.pointerId);
   if(typeof action==='string')keys.add(action);else useHand(action,'touch'+e.pointerId)
  };
- el.onpointerup=e=>releaseAim('touch'+e.pointerId);
- el.onlostpointercapture=()=>{if(typeof action==='string')keys.delete(action);else{hand=null;fighting=false}}
+ el.onpointerup=e=>{releaseAim('touch'+e.pointerId);if(typeof action!=='string')releaseHand()};
+ el.onlostpointercapture=()=>{if(typeof action==='string')keys.delete(action);else stopHand()}
 }
 $('#fly').onclick=toggleFlight;
 scene.addEventListener('webglcontextlost',e=>{e.preventDefault();save();toast('Rendu 3D interrompu. Rouvre le fichier pour reprendre.',30000)});
@@ -9978,9 +10159,10 @@ function frame(now){
    fauna.step(dt,eye(),elapsed);
    stepMonsters(dt);
    if(!paused)stepShots(dt);
-   if(hand!==null&&now>=nextHand){if(interact(hand))hand=null;nextHand=now+165}
+   if(!mining&&hand!==null&&now>=nextHand){if(interact(hand))hand=null;nextHand=now+165}
    huntHud();
    hit=paused||hunt.target||ranged(hotbar[selected])||toolType(hotbar[selected])===3?null:trace();
+   if(mining)stepMining(now,hit);
    if(now-lastStats>180){showStats();lastStats=now;$('#tutorial').style.opacity=tutorialEnd>now?'1':'0'}
    if(now-lastSave>(changed?850:5000)){save();lastSave=now}
  }
