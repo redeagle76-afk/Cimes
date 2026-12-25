@@ -96,6 +96,7 @@ button:not(:disabled):active{transform:translateY(2px);filter:brightness(.97)}
 #tutorial,#toast{position:fixed;top:var(--inset);left:50%;transform:translateX(-50%);padding:10px 15px;text-align:center;transition:opacity .4s}
 #tutorial{font-size:14px;max-width:63%;line-height:1.8;width:max-content}
 #toast{top:12%;pointer-events:none;z-index:6;background:#221a22e8;max-width:90%;width:max-content}
+@media (max-width:1140px){body:has(#hud.aboard) #toast{top:auto;bottom:calc(var(--slot) + 77px)}}
 #belt,#slots{display:flex;align-items:center;justify-content:center}
 #belt{position:absolute;left:50%;bottom:max(3vh,env(safe-area-inset-bottom));transform:translateX(-50%);gap:8px}
 #slots{border:3px solid #2c1e23;box-shadow:0 4px #22121b52;background:#2c1e23e0;gap:2px;padding:2px}
@@ -525,6 +526,13 @@ const COAL_ORE=48,COAL=113;
 const SANDSTONE=49,REDROCK=50,CACTUS=51,DRYGRASS=52,ACACIA=53,WILLOW=54,FROSTPINE=55;
 const REED=56,TUSSOK=57,MUD=58,OCHRE=59;
 const EXPLOSIVE=63;
+const RAIL=315,BOOST_RAIL=316,SENSOR_RAIL=317,CART=318,ENGINE=319,CARGO=320;
+// Les quatre états d'un aiguillage mémorisent son entrée commune dans l'ordre de sides.
+const TURNOUT=321,isTurnout=b=>b>=TURNOUT&&b<TURNOUT+4;
+const isRail=b=>b>=RAIL&&b<=SENSOR_RAIL||isTurnout(b),isCart=b=>b>=CART&&b<=CARGO;
+const turnedRails=new Set(),pendingTurnouts=new Set(),closedTurnout=Symbol('aiguillage fermé');
+const trains=[],occupiedSensors=new Set();
+let riding=null,pushedTrain=null;
 const TORCH=66,WALL_TORCH=311;
 const isWallTorch=b=>b>=WALL_TORCH&&b<WALL_TORCH+4;
 const isTorch=b=>b===TORCH||isWallTorch(b);
@@ -577,7 +585,7 @@ const panelOpen=b=>isHatch(b)?hatchOpen(b):doorOpen(b);
 const panelItem=b=>isHatch(b)?hatchItems[hatchMaterial(b)]:doorItems[doorMaterial(b)];
 const doorFacing=[[0,-1],[1,0],[0,1],[-1,0]];
 const doorMotions=new Map(),doorPending=new Set();
-const circuitNode=b=>circuitPiece(b)||b===RED_LAMP||b===RED_BLOCK||b===EXPLOSIVE||b>=PISTON&&b<PISTON_HEAD||panelBase(b);
+const circuitNode=b=>circuitPiece(b)||isTurnout(b)||b===BOOST_RAIL||b===SENSOR_RAIL||b===RED_LAMP||b===RED_BLOCK||b===EXPLOSIVE||b>=PISTON&&b<PISTON_HEAD||panelBase(b);
 const redNodes=new Set(),redPlates=new Set(),redButtons=new Map(),redDelays=new Map(),redOutputs=new Set(),redDriven=new Set();
 const plateUntil=new Map(),plateHold=.5,plateStatus=$('#plateStatus');
 let playerPlate=-1;
@@ -588,6 +596,8 @@ ids[COAL_ORE]='Minerai de charbon';
 ids.push('Grès blond','Grès rouge','Cactus','Herbe de savane','Feuilles d’acacia','Feuilles de saule','Sapin givré','Roseaux','Herbes sèches','Vase','Ocre');
 ids[IRON_ORE]='Minerai de fer';
 ids[EXPLOSIVE]='Explosif';
+for(let i=TURNOUT;isTurnout(i);i++)ids[i]='Aiguillage';
+ids[RAIL]='Rail';ids[BOOST_RAIL]='Rail de propulsion';ids[SENSOR_RAIL]='Rail détecteur';
 ids[TORCH]='Torche';
 for(let i=WALL_TORCH;isWallTorch(i);i++)ids[i]=ids[TORCH];
 ids[SLIME_BLOCK]='Bloc de slime';
@@ -605,6 +615,7 @@ const WOOL=148,LEATHER=149,FUR=150,HORN=151,FEATHER=152,JELLY=153,SHELL=154,
       RAW_MEAT=155,RAW_FISH=156,ROAST=157,GRILLED_FISH=158,SHARD=159,FANG=160,DUST=161,
       STEW=162,BALM=163,SOUP=164,BONE=165,CORE=166,RAG=167,SLIME=168;
 const itemNames={
+  [CART]:'Wagon', [ENGINE]:'Wagon automoteur', [CARGO]:'Wagon-coffre',
   [IRON_INGOT]:'Lingot de fer',
   [BONE]:'Os',[CORE]:'Noyau instable',[RAG]:'Lambeau de tissu',[SLIME]:'Slime',
   [WOOL]:'Laine',[LEATHER]:'Cuir',[FUR]:'Fourrure',[HORN]:'Corne',[FEATHER]:'Plume',
@@ -649,7 +660,7 @@ palette.push(TORCH);
 palette.push(SLIME_BLOCK);
 palette.push(PISTON,STICKY);
 palette.push(RED_ORE,REDSTONE,LEVER,RED_BUTTON,PLATE,RED_TORCH,REPEATER,RED_LAMP,RED_BLOCK);
-palette.push(IRON_ORE,...doorItems,...hatchItems,LADDER);
+palette.push(IRON_ORE,...doorItems,...hatchItems,LADDER,RAIL,BOOST_RAIL,SENSOR_RAIL,TURNOUT);
 const N=256, B=N/2, L=N*N, H=80, SEA=12;
 const cells=new Uint16Array(H*L), peaks=new Int16Array(L);
 const wallHeights=new Uint8Array(L);
@@ -666,7 +677,7 @@ const captureFires=()=>Array.from(burning,([k,age])=>grassDistance.has(k)?[k,age
 const column=(x,z)=>x+B+(z+B)*N, index=(x,y,z)=>column(x,z)+L*y;
 const inside=(x,y,z)=>x>=-B&&x<B&&z>=-B&&z<B&&y>=0&&y<H;
 const get=(x,y,z)=>inside(x,y,z)?cells[index(x,y,z)]:0;
-const plant=b=>b===16||b===17||b===18||b===23||b===28||b===REED||b===TUSSOK||isTorch(b)||circuitPiece(b)||isLadder(b);
+const plant=b=>b===16||b===17||b===18||b===23||b===28||b===REED||b===TUSSOK||isTorch(b)||circuitPiece(b)||isLadder(b)||isRail(b);
 const restsOnFloor=b=>plant(b)&&!mounted(b);
 const liquid=b=>b===WATER||b===LAVA;
 const solid=b=>b!==0&&!liquid(b)&&!plant(b);
@@ -1136,6 +1147,13 @@ function resetFluids(saved=[],fires=[]){
   }
 }
 function setPermanent(k,id){
+  // Rendre aussi le chargement si le rail disparaît juste avant une sauvegarde.
+  if(isRail(cells[k])&&!isRail(id)){
+    for(const tr of trains){
+      const car=tr.cars.find(c=>c.k===k);
+      if(car){dismantleWagon(tr,car);break}
+    }
+  }
   if(cells[k]!==id&&(cells[k]===CHEST||cells[k]===KILN))releaseStation(k);
   grassDistance.delete(k);
   if(burning.delete(k))markFluid(k,true,true);
@@ -2631,6 +2649,7 @@ function makeTile(id){
 const tiles=tones.map((_,i)=>makeTile(i));
 function blockIcon(id){
   if(!id)return canvas(16);
+  if(isRail(id)||isCart(id))return railIcon(id);
   if(isWallTorch(id))id=TORCH;
   if(isLadder(id))return ladderIcon();
   if(isPanel(id))return doorIcon(panelMaterial(id),isHatch(id));
@@ -3154,7 +3173,7 @@ const animalHearts={sheep:2,rabbit:1,deer:3,fox:2,ibex:3,fennec:2,ram:3,zebra:4,
 const huntReturn=180;
 const afloat=(kind,x,z)=>kind==='duck'||kind==='fish'||kind==='frog'&&get(floor(x),SEA,floor(z))===WATER;
 function animalFoot(a,time){
-  if(!a.species||!afloat(a.kind,a.x,a.z))return a.y+a.jump;
+  if(!a.species||!afloat(a.kind,a.x,a.z))return a.y+(a.jump||0);
   if(a.kind==='fish')return SEA+.42+.078*sin(time*2.85+a.phase);
   return SEA+(a.kind==='duck' ? .82 : .71)+.026*sin(time*3.1+a.phase)
 }
@@ -3172,7 +3191,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
     if(y===undefined)y=surface(x,z);
     else for(let i=0;i<2&&clear(get(x,y,z));i++)y--;
     const b=get(x,y,z);
-    if((meadow(b)||b===3||b===4||b===12||b===ICE||b===5||b===8||b===14||b===MUD||b===REDROCK||b===OCHRE||b===SANDSTONE)&&clear(get(x,y+1,z))&&clear(get(x,y+2,z)))return y+1;
+    if((meadow(b)||b===3||b===4||b===12||b===ICE||b===5||b===8||b===14||b===MUD||b===REDROCK||b===OCHRE||b===SANDSTONE||isRail(get(x,y+1,z)))&&clear(get(x,y+1,z))&&clear(get(x,y+2,z)))return y+1;
   }
   function spawn(x,z,rabbit,yaw,look){
     for(let i=0;i<28;i++){
@@ -3225,7 +3244,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
     const step=sp.climb?2:1,base=level??reliefGrid[column(x,z)]+1;
     for(let y=base+(level===undefined?0:step);y>=base-(level===undefined?0:step);y--){
       const b=get(x,y-1,z);
-      if(!natural(b)||!clear(get(x,y,z))||sp.height>.94&&!clear(get(x,y+1,z)))continue;
+      if(!natural(b)&&!isRail(get(x,y,z))||!clear(get(x,y,z))||sp.height>.94&&!clear(get(x,y+1,z)))continue;
       if(sp.climb&&level!==undefined&&y<base&&!clear(get(x,base+1,z)))continue;
       return y
     }
@@ -3303,7 +3322,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
       if(!inside(x,0,z)||hypot(player.x-x-.5,player.z-z-.5)<16)continue;
       const y=footing(a,x,z);
       if(y===undefined||burning.has(index(x,y-1,z))||burning.has(index(x,y,z)))continue;
-      if(animals.some(b=>!b.dead&&(b.x-x-.5)**2+(b.z-z-.5)**2<3))continue;
+      if(animalMeetsWagon(a,x+.5,y,z+.5)||animals.some(b=>!b.dead&&(b.x-x-.5)**2+(b.z-z-.5)**2<3))continue;
       Object.assign(a,{x:x+.5,y,z:z+.5,life:animalHearts[a.kind],dead:false,fire:0,hurt:0,
         panic:0,returnIn:0,retry:0,to:null,rest:2,steps:0,jump:0,walking:0});
       changed=true;return
@@ -3318,7 +3337,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
       for(let i=-d;i<=d;i++)for(let j=-d;j<=d;j+=abs(i)===d?1:d*2){
         const u=x+i,v=z+j,y=footing(a,u,v);
         if(y===undefined||burning.has(index(u,y-1,v)))continue;
-        if(animals.some(b=>a!==b&&!b.dead&&floor(b.x)===u&&floor(b.z)===v))continue;
+        if(animalMeetsWagon(a,u+.5,y,v+.5)||animals.some(b=>a!==b&&!b.dead&&floor(b.x)===u&&floor(b.z)===v))continue;
         a.x=u+.5;a.z=v+.5;a.y=y;a.retry=0;return
       }
     }
@@ -3342,6 +3361,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
       if(y===undefined||burning.has(index(u,y-1,v)))continue;
       if(i&&j&&(footing(a,u-i,v,a.y)===undefined||footing(a,u,v-j,a.y)===undefined))continue;
       if(sp?.climb&&y>a.y&&!clear(get(floor(a.x),y+1,floor(a.z))))continue;
+      if(animalMeetsWagon(a,x,y,z)||animalMeetsWagon(a,x-i*.5,(a.y+y)*.5,z-j*.5))continue;
       if(animals.some(b=>a!==b&&!b.dead&&((b.to?.x??b.x)-x)**2+((b.to?.z??b.z)-z)**2<2.1))continue;
       const facing=crab?yaw+(sin(a.yaw-yaw)>0?PI/2:-PI/2):yaw;
       a.to={x,y,z,yaw:facing,i,j,p:0,length:i&&j?1.414:1};
@@ -3382,10 +3402,14 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
       if(b.p>0||cos(a.yaw-b.yaw)>.87){
         const speed=sp?(flee?sp.run:sp.speed):a.rabbit?(flee?4.8:2.6):(flee?2.45:.95);
         b.p=min(1,b.p+dt*speed/b.length);
-        a.x=b.x-b.i*(1-b.p);a.z=b.z-b.j*(1-b.p);
+        const x=b.x-b.i*(1-b.p),z=b.z-b.j*(1-b.p);
         const rise=b.y-a.y, p=b.p;
         const bounce=sp?.swim?0:frog ? .55 : a.rabbit ? .46 : .048;
-        a.jump=rise*p+sin(p*PI)*(bounce+abs(rise)*.56);
+        const lift=rise*p+sin(p*PI)*(bounce+abs(rise)*.56);
+        if(animalMeetsWagon(a,x,a.y+lift,z)){
+          a.to=null;a.steps=0;a.rest=0;return
+        }
+        a.x=x;a.z=z;a.jump=lift;
         a.walking=sin(p*PI*2);
         if(p===1){
           a.x=b.x;a.y=b.y;a.z=b.z;a.jump=0;a.to=null;
@@ -3411,7 +3435,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
   // que jusqu'au bord des flammes, jamais à travers une autre case.
   function danger(a,dt,time){
     if(!a.fire&&!burning.size&&!lavaCells.size)return;
-    const foot=animalFoot(a,time),top=foot+(a.species?.height??(a.rabbit?.79:1.26)),r=a.species?.r??(a.rabbit?.28:.47);
+    const foot=animalFoot(a,time),top=foot+animalHeight(a),r=animalRadius(a);
     let heat=false,away=a.yaw;
     for(let x=floor(a.x-r-.23);x<=floor(a.x+r+.23);x++)
       for(let z=floor(a.z-r-.23);z<=floor(a.z+r+.23);z++){
@@ -3518,6 +3542,11 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
     if(a.dead)return a.returnIn?[a.id,a.returnIn]:[a.id];
     const p=a.to&&a.to.p>=.5?a.to:a;
     const entry=[a.id,floor(p.x)+.5,p.y,floor(p.z)+.5,a.yaw,a.fire,a.escape??a.yaw];
+    // Le recentrage d'une bête entre deux cases ne doit pas la faire
+    // réapparaître dans une rame arrêtée à côté d'elle.
+    if(animalMeetsWagon(a,entry[1],entry[2],entry[3])){
+      entry[1]=a.x;entry[2]=a.y;entry[3]=a.z
+    }
     if(a.life<animalHearts[a.kind])entry.push(a.life);
     return entry
   });
@@ -4047,6 +4076,222 @@ function circuitModel(tile,x,y,z,powered,part){
     p(0,4.25,slider,1.8,.5,1.45,shine,glow)
   }
 }
+// Une voie se raccorde aux cases voisines. Un seul profil sert au maillage,
+// au mouvement des essieux et à la caméra, y compris au retour en marche arrière.
+function railNeighbor(k,d){
+  if(!canStep(k,d))return -1;
+  const q=k+d;
+  if(isRail(cells[q]))return q;
+  if(solid(cells[q])&&isRail(cells[q+L])&&!solid(cells[k+L]))return q+L;
+  return !solid(cells[q])&&isRail(cells[q-L])?q-L:-1
+}
+// Le côté commun reçoit le rail droit et la déviation. Si l'entrée est
+// au pied du T, les deux positions sont les courbes gauche et droite.
+function turnoutPorts(k,id=cells[k]){
+  const dirs=sides.filter(d=>railNeighbor(k,d)>=0);
+  if(dirs.length!==3)return null;
+  const preferred=sides[id-TURNOUT];
+  const entry=dirs.includes(preferred)?preferred:dirs.find(d=>d<0&&dirs.includes(-d));
+  const left=abs(entry)===1?entry*N:-entry/N;
+  const normal=dirs.includes(-entry)?-entry:left;
+  const fork=dirs.find(d=>d!==entry&&d!==normal);
+  return {dirs,entry,normal,fork}
+}
+function turnoutFacing(x,z){
+  const u=avatar.x-x-.5,v=avatar.z-z-.5;
+  const d=hypot(u,v)<.2?[N,-1,-N,1][(Math.round(avatar.yaw/(PI/2))%4+4)%4]:
+    abs(u)>abs(v)?(u>0?1:-1):(v>0?N:-N);
+  return TURNOUT+sides.indexOf(d)
+}
+function turnoutBusy(k){
+  for(const tr of trains)for(const car of tr.cars){
+    if(car.k===k)return true;
+    // Un essieu a déjà franchi la limite de case avant le centre du wagon.
+    if(abs(car.t-.5)<=.001||abs((car.k&255)-(k&255))+abs((car.k>>8&255)-(k>>8&255))!==1)continue;
+    if(railExit(car,car.t>.5)?.k===k)return true
+  }
+  return false
+}
+function updateTurnout(k){
+  const powered=redPower.has(k);
+  if(turnedRails.has(k)===powered){
+    if(pendingTurnouts.delete(k))markFluid(k,true,false);
+    return
+  }
+  if(turnoutBusy(k)){
+    if(!pendingTurnouts.has(k)){pendingTurnouts.add(k);markFluid(k,true,false)}
+    return
+  }
+  pendingTurnouts.delete(k);
+  if(powered)turnedRails.add(k);else turnedRails.delete(k);
+  markFluid(k,true,false)
+}
+function turnoutCaption(k,trigger){
+  const ports=turnoutPorts(k);
+  if(!ports)return 'Aiguillage · Relie trois rails en T';
+  const face=d=>['Est','Ouest','Sud','Nord'][sides.indexOf(d)];
+  const route=face(ports.entry)+' ↔ '+face(turnedRails.has(k)?ports.fork:ports.normal);
+  return route+' · '+(pendingTurnouts.has(k)?'Changement en attente':trigger+' · Changer l’entrée')
+}
+function configureTurnout(k,held){
+  const old=cells[k],install=old===RAIL,x=(k&255)-B,z=(k>>8&255)-B;
+  if(turnoutBusy(k)){toast('Attends que le dernier wagon soit passé.',1400);return}
+  let next=turnoutFacing(x,z);
+  if(install){
+    if(!stock(held)){toast('Il faut un levier ou un aiguillage.',1400);return}
+  }else{
+    const ports=turnoutPorts(k);
+    if(!ports){toast('Relie trois voies en T, puis choisis l’entrée.',1700);return}
+    const {dirs,entry}=ports;
+    next=TURNOUT+sides.indexOf(dirs[(dirs.indexOf(entry)+1)%dirs.length])
+  }
+  const action=[[x,k>>16,z,old,next]];
+  if(!applyChanges(action))return;
+  if(!world.survival)recordAction(action);
+  else if(install){
+    adjust(held,-1);
+    if(held===TURNOUT)adjust(RAIL,1);
+    refreshBelt()
+  }
+  swing=elapsed;effect(0,1.15,.55);
+  toast(install?'Aiguillage installé · Relie un levier ou de la redstone.':turnoutCaption(k,fine?'Clic droit':'↔'),1550)
+}
+function railPath(k){
+  if(isTurnout(cells[k])){
+    const ports=turnoutPorts(k);
+    if(ports){
+      const {entry:a,normal,fork}=ports,on=turnedRails.has(k);
+      const b=on?fork:normal;
+      return {a,b,ha:+(railNeighbor(k,a)>k+N),hb:+(railNeighbor(k,b)>k+N),closed:on?normal:fork}
+    }
+  }
+  let a=0,b=0;
+  for(const d of sides)if(railNeighbor(k,d)>=0){
+    if(d===-a||d===-b){a=-d;b=d;break}
+    if(!a)a=d;else if(!b)b=d
+  }
+  if(!a)a=-1;
+  if(!b)b=-a;
+  const high=d=>railNeighbor(k,d)>k+N;
+  return {a,b,ha:+high(a),hb:+high(b)}
+}
+const railX=d=>abs(d)===1?d:0,railZ=d=>abs(d)===N?d/N:0;
+function railPose(k,t=.5,dir=0,path=railPath(k)){
+  let {a,b,ha,hb}=path;
+  if(dir===a){[a,b]=[b,a];[ha,hb]=[hb,ha]}
+  const ax=railX(a),az=railZ(a),bx=railX(b),bz=railZ(b);
+  let x=(k&255)-B+.5,z=(k>>8&255)-B+.5,tx=bx,tz=bz;
+  const arc=a!==-b;
+  if(arc){
+    const c=cos(t*PI/2),s=sin(t*PI/2);
+    x+=(ax*(1-s)+bx*(1-c))*.5;z+=(az*(1-s)+bz*(1-c))*.5;
+    tx=bx*s-ax*c;tz=bz*s-az*c
+  }else{x+=bx*(t-.5);z+=bz*(t-.5)}
+  const grade=(hb-ha)/(arc?PI/4:1),level=1/hypot(1,grade);
+  return {x,y:(k>>16)+.112+ha+(hb-ha)*t,z,tx,tz,level,slope:grade*level}
+}
+function railPart(batch,p,u,v,w,width,height,depth,rgb,e=0){
+  const r=(rgb>>16)/255,g=(rgb>>8&255)/255,b=(rgb&255)/255;
+  for(let f=0;f<6;f++)for(const pt of faces[f].points){
+    const a=pt.p,dx=u+(a[0]-.5)*width,dy=v+(a[1]-.5)*height,dz=w+(a[2]-.5)*depth;
+    const run=dz*p.level-dy*p.slope;
+    batch.add(p.x+p.tz*dx+p.tx*run,p.y+dy*p.level+dz*p.slope,p.z-p.tx*dx+p.tz*run,-6,pt.i,pt.j,f,1,r,g,b,e)
+  }
+}
+function meshTurnout(k,path,pose){
+  const on=turnedRails.has(k),locked=pendingTurnouts.has(k);
+  if(path.closed){
+    const d=path.closed,spare=-(path.a+path.b+d);
+    const stub=railPose(k,.936,d,{a:-d,b:d,ha:0,hb:+(railNeighbor(k,d)>k+N)});
+    for(const s of [-1,1])railPart(base,stub,.292*s,-.022,0,.086,.055,.13/stub.level,0x535160);
+    railPart(base,stub,0,.031,0,.57,.068,.071,0x471e2d);
+    for(const u of [-.18,0,.18])railPart(base,stub,u,.043,0,.082,.062,.078,0xff4631,.66);
+    // Le boîtier de commande se trouve du côté libre du T.
+    const box=railPose(k,.883,spare,{a:-spare,b:spare,ha:0,hb:0});
+    railPart(base,box,0,.025,0,.27,.15,.204,0x2d323f);
+    railPart(base,box,0,.111,0,.212,.04,.16,0xbe813e);
+    railPart(base,box,0,.15,0,.134,.045,.104,locked?0xffbe24:on?0xff3529:0x63253a,locked||on?.94:0)
+  }
+  // La pointe turquoise est du côté de l'entrée commune. Le doré suit la sortie.
+  for(const [t,w] of [[.055,.33],[.137,.22],[.219,.11]]){
+    railPart(base,pose(t),0,.017,0,w,.037,.081,0x50fddd,.72)
+  }
+  for(const t of [.4,.56,.72,.88])railPart(base,pose(t),0,.012,0,.1,.036,.105,0xffcd46,.8)
+}
+function meshRails(k,id){
+  const path=railPath(k),{a,b}=path,segments=a===-b?1:6;
+  const boost=id===BOOST_RAIL,on=redPower.has(k),sensor=id===SENSOR_RAIL;
+  const pose=t=>railPose(k,t,0,path);
+  const turnout=isTurnout(id);
+  if(turnout&&!path.ha&&!path.hb){
+    circuitPart((k&255)-B+.5,(k>>16)+.022,(k>>8&255)-B+.5,.983,.042,.983,0x393844)
+  }
+  for(const t of [.16,.5,.84]){
+    const p=pose(t);
+    railPart(base,p,0,-.077,0,.94,.068,.145,t===.5?0x70412b:0x8e5732);
+    for(const s of [-1,1])railPart(base,p,.394*s,-.035,0,.067,.039,.079,0x443642)
+  }
+  for(let i=0;i<segments;i++){
+    const p=pose((i+.5)/segments);
+    for(const s of [-1,1]){
+      const len=segments===1?1/p.level:(.5-s*.292*(railX(a)*railZ(b)-railZ(a)*railX(b)))*2*Math.tan(PI/24)/p.level;
+      railPart(base,p,s*.292,-.028,0,.098,.065,len+.005,turnout?0xa45a1e:boost?0xd17625:0x525364);
+      railPart(base,p,s*.292,.006,0,.085,.022,len+.006,turnout?0xffe381:boost?0xffdb63:0xc2d5dd,turnout?.28:0)
+    }
+  }
+  if(turnout)meshTurnout(k,path,pose);
+  if(sensor||boost){
+    const p=pose(.5),tint=on?0xff4c27:0x771b2a;
+    if(sensor){
+      railPart(base,p,0,-.022,0,.44,.066,.63,tint,on?.75:0);
+      railPart(base,p,0,on?.009:.029,0,.34,.047,.51,on?0xffca79:0xb2b1ad,on?.7:0)
+    }else for(const t of [.16,.5,.84])railPart(base,pose(t),0,-.014,0,.46,.046,.09,tint,on?.9:0)
+  }
+}
+function railIcon(id){
+  const c=canvas(64),g=c.getContext('2d');c.className='doorIcon';
+  const fill=(x,y,w,h,t)=>{g.fillStyle=swatch(t);g.fillRect(x*4,y*4,w*4,h*4)};
+  const ink=0x332334,gold=0xffc15b;
+  if(isTurnout(id)){
+    fill(1,1,14,14,ink);fill(2,2,12,12,0x514352);
+    for(let i=2;i<15;i+=4)fill(i,1,2,8,0x9c5e33);
+    for(const y of [2,7]){
+      fill(0,y,16,2,0x847b8b);fill(0,y,15,1,0xc0c7d7);
+      fill(0,y,5,2,0xe79b26);fill(0,y,5,1,0xffec94)
+    }
+    for(const [x,y] of [[4,7],[6,2]]){
+      for(let j=0;j<4;j++){fill(x+j,y+j,2,2,0xffd065);fill(x+j,y+j,1,1,0xfff0a2)}
+      fill(x+3,y+4,2,12-y,0xe79529);fill(x+3,y+4,1,12-y,0xffdf74)
+    }
+    fill(1,4,2,3,0x42ffef);fill(3,5,1,1,0x42ffef);
+    fill(2,10,4,4,ink);fill(3,11,2,2,0xff4732);fill(3,11,1,1,0xffc267)
+  }else if(isRail(id)){
+    const boost=id===BOOST_RAIL;
+    for(let i=1;i<=13;i+=4){
+      fill(0,i,16,3,ink);fill(1,i,14,2,0xa96434);fill(1,i,14,1,0xe29d55);
+      if(boost)fill(5,i,6,2,0xf3372b)
+    }
+    for(const i of [2,11]){
+      fill(i,0,3,16,ink);fill(i,0,2,16,boost?0xc57114:0x738399);
+      fill(i,0,1,16,boost?0xffef7c:0xe9f9ff)
+    }
+    if(id===SENSOR_RAIL){fill(5,4,6,8,0xa41f32);fill(6,5,4,5,0xfef1dc);fill(6,9,4,2,0x9ca5c3)}
+  }else{
+    for(const i of [2,10]){fill(i,12,4,4,ink);fill(i+1,13,2,2,gold)}
+    fill(1,7,14,6,ink);fill(2,8,12,4,id===ENGINE?0x293d54:0x167273);
+    fill(0,6,16,3,ink);fill(1,7,14,1,gold);
+    fill(3,9,1,2,0x64cec6);fill(12,9,1,2,0x64cec6);
+    if(id===ENGINE){
+      fill(2,3,12,6,ink);fill(3,4,10,3,0x506075);fill(4,4,2,8,0xcc8637);
+      fill(9,0,5,2,ink);fill(10,2,3,3,ink);fill(9,1,5,1,gold);
+      fill(7,7,5,5,ink);fill(8,8,3,3,0xf25319);fill(9,9,1,2,0xfffd88)
+    }else if(id===CARGO){
+      fill(2,1,12,10,ink);fill(3,2,10,3,0xe4872c);fill(3,2,10,1,0xffce68);
+      fill(3,6,10,4,0xab591b);fill(6,4,4,4,ink);fill(7,4,2,3,gold)
+    }else{fill(2,5,12,1,ink);fill(3,4,10,1,0x975434)}
+  }
+  return c
+}
 function circuitPart(x,y,z,w,h,d,rgb,e=0){
   const r=(rgb>>16)/255,g=(rgb>>8&255)/255,b=(rgb&255)/255;
   for(let f=0;f<6;f++)for(const {p,i,j} of faces[f].points)
@@ -4393,6 +4638,7 @@ function meshChunk(cx,cz,wetOnly=false){
         if(panelBase(tile)&&!doorMotions.has(loc))drawDoor(loc,tile,panelOpen(tile)?1:0,false);
         continue
       }
+      if(isRail(tile)){meshRails(loc,tile);continue}
       if(isLadder(tile)){meshLadder(x,y,z,tile);continue}
       if(circuitPiece(tile)){meshCircuit(loc,x,y,z,tile);continue}
       if(isPiston(tile)&&tile>=PISTON_HEAD){
@@ -4621,11 +4867,120 @@ function drawCracks(hit,progress){
     }
   }
 }
+// Châssis commun, essieux et bandages métalliques. La caisse suit la pente.
+function drawTrains(t,camera){
+  const iron=0x293041,edge=0x48576a,steel=0x879ba6,brass=0xe7a149,light=0xffdb79;
+  for(const tr of trains){
+    const powered=tr.running&&!tr.waiting&&engineOf(tr);
+    let hitch=null;
+    for(const car of tr.cars){
+      const p=wagonAt(car);
+      if((p.x-camera.x)**2+(p.z-camera.z)**2>85**2){hitch=null;continue}
+      const joint={x:p.x-p.tx*p.slope*.19,y:p.y+p.level*.19,z:p.z-p.tz*p.slope*.19};
+      if(hitch){
+        const dx=hitch.x-joint.x,dy=hitch.y-joint.y,dz=hitch.z-joint.z;
+        const span=hypot(dx,dz),len=hypot(span,dy);
+        if(span>.05&&len<1.9){
+          const bar={x:(hitch.x+joint.x)/2,y:(hitch.y+joint.y)/2,z:(hitch.z+joint.z)/2,
+            tx:dx/span,tz:dz/span,level:span/len,slope:dy/len};
+          railPart(live,bar,0,0,0,.115,.084,len,iron);
+          railPart(live,bar,0,0,0,.158,.112,.14,brass)
+        }
+      }
+      hitch=joint;
+      if(car.id===ENGINE&&tr.sign<0){p.tx*=-1;p.tz*=-1;p.slope*=-1}
+      const part=(...a)=>railPart(live,p,...a);
+      const engine=car.id===ENGINE,cargo=car.id===CARGO,on=powered===car;
+      const paint=engine?0x185750:cargo?0x934626:0x207780;
+      part(0,.222,0,.785,.145,.91,iron);
+      part(0,.247,0,.818,.061,.936,edge);
+      part(0,.18,0,.14,.088,1,iron);
+      for(const s of [-1,1]){
+        part(0,.225,s*.459,.72,.125,.043,engine?0xb33a28:paint);
+        for(const z of [-.282,.282]){
+          part(.349*s,.138,z,.143,.27,.198,iron);
+          part(.352*s,.138,z,.15,.198,.269,iron);
+          part(.43*s,.138,z,.032,.17,.177,steel);
+          part(.452*s,.138,z,.026,.097,.097,brass);
+          const phase=car.t*PI*2;
+          part(.469*s,.138+sin(phase)*.052,z+cos(phase)*.052,.014,.032,.032,iron)
+        }
+      }
+      if(engine){
+        // Chaudière octogonale, cerclages, foyer incandescent et fanal.
+        part(0,.32,0,.821,.078,.9,brass);
+        part(0,.566,-.244,.725,.49,.35,paint);
+        part(0,.812,-.245,.79,.07,.39,iron);
+        part(0,.59,.131,.57,.366,.612,paint);
+        part(0,.59,.131,.4,.531,.612,paint);
+        part(0,.59,.131,.49,.47,.612,paint);
+        for(const z of [.01,.343]){
+          part(0,.59,z,.606,.39,.063,brass);
+          part(0,.59,z,.43,.558,.063,brass);
+          part(0,.59,z,.526,.496,.063,brass)
+        }
+        part(0,.59,.445,.425,.416,.04,edge);
+        part(0,.59,.47,.315,.304,.033,iron);
+        part(0,.59,.49,.155,.145,.041,light,.7);
+        part(0,.91,.209,.211,.25,.216,iron);
+        part(0,1.053,.209,.287,.098,.292,edge);
+        part(0,1.093,.209,.316,.044,.318,brass);
+        part(0,1.118,.209,.231,.01,.228,iron);
+        part(0,.912,-.064,.115,.126,.118,brass);
+        part(0,.977,-.064,.146,.039,.143,light);
+        part(0,.58,-.428,.542,.343,.023,iron);
+        part(0,.57,-.443,.41,.209,.018,on?0xff6321:0x5c2f2c,on?.94:0);
+        for(const x of [-.129,0,.129]){
+          part(x,.544,-.454,.08,.105,.018,on?0xffdd56:0x913925,on?1:0);
+          part(x,.849,-.27,.116,.078,.166,0x272130)
+        }
+        for(const s of [-1,1]){
+          part(.365*s,.603,-.235,.032,.241,.237,brass);
+          part(.386*s,.603,-.235,.018,.162,.151,iron);
+          part(.395*s,.60,-.235,.022,.097,.1,on?0xff931e:0xd54d23,on?.92:0);
+          part(.478*s,.14+sin(car.t*2*PI)*.052,cos(car.t*2*PI)*.052,.029,.041,.615,0xd14f33)
+        }
+        if(on)for(let i=0;i<5;i++){
+          const a=(t*1.11+i*.2)%1,size=.093+.239*a;
+          const along=.21-a*(.20+abs(tr.speed)*.23)-p.slope*1.08;
+          box(p.x+p.tx*along+.044*sin(i*5+t),p.y+1.14*p.level+a*1.28,p.z+p.tz*along,size,size,size,0xc0c0c6,i*.72,-4,.71*(1-a))
+        }
+      }else{
+        part(0,.302,0,.72,.064,.83,0x9d6133);
+        for(const s of [-1,1]){
+          part(.378*s,.451,0,.089,.323,.909,paint);
+          part(0,.456,.407*s,.704,.322,.09,paint);
+          part(.379*s,.622,0,.114,.072,.939,brass);
+          part(0,.622,.414*s,.66,.072,.11,brass);
+          part(.423*s,.371,0,.015,.048,.883,0x143746);
+          for(const d of [-1,1]){
+            part(.399*s,.45,.37*d,.092,.331,.074,edge);
+            part(.45*s,.53,.37*d,.022,.048,.051,light)
+          }
+          if(!cargo)part(0,.458,.348*s,.624,.244,.034,0xb36a37)
+        }
+        if(cargo){
+          part(0,.709,0,.681,.345,.781,0xaf5526);
+          part(0,.878,0,.733,.063,.844,iron);
+          part(0,.993,0,.711,.189,.821,0xdb812e);
+          part(0,1.092,0,.682,.038,.795,0xf6a440);
+          for(const s of [-1,1]){
+            part(0,.835,s*.286,.746,.571,.091,edge);
+            part(.377*s,.88,0,.047,.209,.158,iron);
+            part(.406*s,.883,0,.035,.15,.109,light);
+            part(.427*s,.889,0,.018,.062,.037,0x6a371c)
+          }
+        }
+      }
+    }
+  }
+}
 function landscape(t,dt,camera,day,weather){
+  if(!camera.menu)drawTrains(t,camera);
   for(const [k,motion] of doorMotions)drawDoor(k,cells[k],doorProgress(motion,t),true);
   for(const motion of pistonMotions.values())drawPistonMotion(t,motion);
   airborne(t,camera,day,weather);
-  if(camera.external&&avatar.ground)
+  if(camera.external&&avatar.ground&&!riding)
     box(avatar.x,avatar.y+.015,avatar.z,.7,.009,.48,0x1d1b32,-avatar.yaw,-4,.42);
   if(!camera.menu)for(const [key,q] of Object.entries(ovens())){
     if(!q.left)continue;
@@ -4676,7 +5031,7 @@ function landscape(t,dt,camera,day,weather){
   if(hit&&!clean&&camera.external!==2){
     if(mining&&opaque(hit.b))drawCracks(hit,mining.progress);
     const {x,y,z}=hit;
-    const [cx,cy,cz,...size]=targetBounds(hit.b);
+    const [cx,cy,cz,...size]=targetBounds(hit.b,index(hit.x,hit.y,hit.z));
     for(let i=0;i<3;i++)for(let a of [-.501,.501])for(let b of [-.501,.501]){
       let m=[x+cx,y+cy,z+cz],s=[.013,.013,.013];
       m[(i+1)%3]+=a*size[(i+1)%3];m[(i+2)%3]+=b*size[(i+2)%3];
@@ -4695,6 +5050,7 @@ layout(location=1) in vec4 normal;
 layout(location=2) in vec4 shade;
 uniform vec3 root;
 uniform vec2 facing;
+uniform vec2 trackTilt;
 uniform float angle[7];
 uniform float sway;
 uniform float flash;
@@ -4702,6 +5058,7 @@ uniform float blink;
 out vec3 tint;
 `+renderCode+`
 vec3 yaw(vec3 p){
+  p.yz=mat2(trackTilt.x,-trackTilt.y,trackTilt.y,trackTilt.x)*p.yz;
   return vec3(-facing.y*p.x+facing.x*p.z,p.y,-facing.x*p.x-facing.y*p.z);
 }
 void main(){
@@ -4753,7 +5110,19 @@ function drawPlayer(t){
     -arm*(1-aiming)-aiming*.83+jump*.32,
     -look*.42+.018*sin(t*2.7),.048+.036*sin(t*2.46)+walkAmount*(.17+.067*cos(walking*2))];
   let yaw=avatar.yaw;
-  if(ladder&&!avatar.ground&&avatar.y<ladder.top-.04){
+  if(riding){
+    yaw=heading(wagonAt(riding))+(trainOf(riding).sign===-1?PI:0);
+    angles[1]=angles[2]=-.66;angles[3]=angles[4]=-.8
+  }else if(pushedTrain&&attack<.01&&!aiming&&!lifting){
+    const dir=pushedTrain.sign,end=pushedTrain.cars[dir>0?pushedTrain.cars.length-1:0];
+    if(end){
+      const p=wagonAt(end),against=dir*(p.tx*sin(yaw)-p.tz*cos(yaw));
+      if(against>.6){
+        angles[3]=angles[4]=-(end.id===CART?.78:1.04)+.025*stride;
+        angles[5]+=.075
+      }
+    }
+  }else if(ladder&&!avatar.ground&&avatar.y<ladder.top-.04){
     // Les mains alternent avec les pieds opposés. La pose se fige à l'arrêt.
     const n=ladderDir(ladder.b),reach=sin(avatar.y*PI*2);
     yaw=abs(n)===1?-n*PI/2:n>0?0:PI;
@@ -4763,8 +5132,10 @@ function drawPlayer(t){
     }
   }
   const loc=n=>gl.getUniformLocation(playerProgram,n);
-  gl.uniform3f(loc('root'),avatar.x,avatar.y+slope+abs(stride)*.047+.004*(1+sin(t*2.7)),avatar.z);
+  gl.uniform3f(loc('root'),avatar.x,avatar.y+slope-(riding?.245:0)+abs(stride)*.047+.004*(1+sin(t*2.7)),avatar.z);
   gl.uniform2f(loc('facing'),sin(yaw),cos(yaw));
+  const chassis=riding&&wagonAt(riding);
+  gl.uniform2f(loc('trackTilt'),chassis?chassis.level:1,chassis?chassis.slope*trainOf(riding).sign:0);
   gl.uniform1fv(loc('angle[0]'),angles);
   gl.uniform1f(loc('sway'),.18*sin(t*2.1)+stride*.68);
   gl.uniform1f(loc('blink'),1-smooth(.025,.107,abs(t%4.73-3.68)));
@@ -4819,7 +5190,7 @@ function render(cam,t,dt,day,range=202){
   gl.enable(gl.BLEND);gl.depthMask(false);gl.disable(gl.CULL_FACE);
   for(let i=visible.length-1;i>=0;i--)draw(visible[i].wet);
   gl.enable(gl.CULL_FACE);draw(translucent);
-  if(playing&&!paused&&!clean&&!cam.external){
+  if(playing&&!paused&&!clean&&!cam.external&&!riding){
     const id=hotbar[selected];
     if(handModel(id)||!id&&mining)drawWeapon(id,day,t,w/h);
     else if(fine&&w/h>1)heldItem(day,t,w/h)
@@ -5190,7 +5561,7 @@ function drawWeapon(id,day,t,aspect){
 let heldMesh={},lastItem=0,swing=-1;
 function heldItem(day,t,aspect){
  const id=hotbar[selected];
- if(!id||itemNames[id]||isPanel(id)||isLadder(id))return;
+ if(!id||itemNames[id]||isPanel(id)||isLadder(id)||isRail(id))return;
  if(id!==lastItem){
    lastItem=id;
    if(plant(id)){
@@ -5488,6 +5859,13 @@ const recipes=(()=>{
   bench(electric,RED_LAMP,1,[[0,REDSTONE,0],[REDSTONE,19,REDSTONE],[0,REDSTONE,0]]);
   bench(electric,RED_BLOCK,1,Array.from({length:3},()=>[REDSTONE,REDSTONE,REDSTONE]));
   hand(electric,REDSTONE,9,[[RED_BLOCK]]);
+  hand('Transport',TURNOUT,1,[[LEVER],[RAIL]]);
+  bench('Transport',RAIL,16,[[IRON_INGOT,0,IRON_INGOT],[IRON_INGOT,100,IRON_INGOT],[IRON_INGOT,0,IRON_INGOT]]);
+  bench('Transport',BOOST_RAIL,6,[[104,0,104],[104,100,104],[104,REDSTONE,104]]);
+  bench('Transport',SENSOR_RAIL,6,[[IRON_INGOT,0,IRON_INGOT],[IRON_INGOT,PLATE,IRON_INGOT],[IRON_INGOT,REDSTONE,IRON_INGOT]]);
+  bench('Transport',CART,1,[[IRON_INGOT,0,IRON_INGOT],[IRON_INGOT,IRON_INGOT,IRON_INGOT]]);
+  hand('Transport',ENGINE,1,[[KILN],[CART]]);
+  hand('Transport',CARGO,1,[[CHEST],[CART]]);
   return book
 })();
 
@@ -5539,17 +5917,17 @@ function protectionScore(gear=wornGear()){
 function newPack(){
   return {items:{5:6},bar:[5,0,0,0,0,0,0,0,0],wear:{},...readOutfit(),guard:50,cocked:false,bins:{},ovens:{}}
 }
+function readItems(items){
+  const clean={};
+  for(const id of craftIds){
+    const amount=items?.[id];
+    if(Number.isSafeInteger(amount)&&amount>0)clean[id]=min(99999999,amount)
+  }
+  return clean
+}
 function validPack(raw,blocks){
   const p=newPack();
   if(!raw||!raw.items)return p;
-  const readItems=items=>{
-    const clean={};
-    for(const id of craftIds){
-      const amount=items?.[id];
-      if(Number.isSafeInteger(amount)&&amount>0)clean[id]=min(99999999,amount)
-    }
-    return clean
-  };
   p.items=readItems(raw.items);
   p.cocked=raw.cocked===true&&!!p.items[CROSSBOW]&&!!p.items[BOLT];
   p.bar=p.bar.map((_,i)=>p.items[raw.bar?.[i]]&&craftIds.includes(raw.bar[i])?raw.bar[i]:0);
@@ -5620,6 +5998,10 @@ function switchMode(survival){
   tutorialEnd=0;resetHunt();save()
 }
 function nearStation(id,prefer=-1){
+  if(id===CHEST&&prefer?.id===CARGO){
+    const p=wagonAt(prefer);
+    return trainOf(prefer)&&hypot(p.x-avatar.x,p.y-avatar.y,p.z-avatar.z)<=6.8?prefer:-1
+  }
   const {x,y,z}=avatar;
   const near=k=>cells[k]===id&&((k&255)-B+.5-x)**2+((k>>16)-y)**2+((k>>8&255)-B+.5-z)**2<=36;
   if(near(prefer))return prefer;
@@ -5689,8 +6071,8 @@ function releaseStation(k){
   if(box||q)refreshBelt()
 }
 function transferStock(k,id,take,all){
-  if(!world.survival||nearStation(CHEST,k)!==k||k<0)return false;
-  const p=world.pack,box=p.bins[k]??={};
+  if(!world.survival||k===-1||nearStation(CHEST,k)!==k)return false;
+  const p=world.pack,box=k.id===CARGO?k.cargo:(p.bins[k]??={});
   const key=armorSlot(id),reserved=(key&&p[key]===id)||p.wear[id];
   const available=take?(box[id]||0):stock(id)-(reserved?1:0);
   if(available<=0)return false;
@@ -5847,6 +6229,7 @@ function validWorld(obj){
  if(Array.isArray(obj.bar)&&obj.bar.length===9&&obj.bar.every(v=>v===0||craftIds.includes(v)))w.bar=obj.bar.slice();
  w.outfit=readOutfit(obj.outfit);
  w.pack=validPack(obj.pack,w.blocks);
+ w.trains=validTrains(obj.trains,w.blocks);
  w.selected=floor(number(obj.selected,0,8,0));w.clock=number(obj.clock,0,24,10);
  w.health=floor(number(obj.health,1,fullHealth,fullHealth));
  let p=obj.pose;
@@ -5885,6 +6268,7 @@ function save(){
    world.pose={x,y,z,yaw,pitch,fly};world.clock=clockHour;world.selected=selected;
    (world.survival?world.pack:world).bar=[...hotbar];
    world.animals=fauna.snapshot();
+   world.trains=snapshotTrains();
    world.health=hunt.health;
    if(changed){
      world.blocks=Array.from(editMap);
@@ -5896,7 +6280,7 @@ function save(){
    world.circuit=[];
    for(const k of redNodes){
      const b=circuitType(cells[k]);
-     if(redDriven.has(k)||isRelay(b)&&redOutputs.has(k)||isPanel(b)&&(redPower.has(k)||doorPending.has(k)))world.circuit.push([k,1]);
+     if(turnedRails.has(k)||redDriven.has(k)||isRelay(b)&&redOutputs.has(k)||isPanel(b)&&(redPower.has(k)||doorPending.has(k)))world.circuit.push([k,1]);
      else if(b===RED_TORCH&&!redOutputs.has(k))world.circuit.push([k,0]);
      else if(redButtons.has(k))world.circuit.push([k,clamp(redButtons.get(k)-elapsed,0,1)])
    }
@@ -5906,6 +6290,7 @@ function save(){
  if(!persistWorlds(worlds,current)&&!warned)toast('Sauvegarde locale indisponible. Exporte ton monde dans « Mes mondes ».',5200)
 }
 function loadWorld(i){
+ riding=pushedTrain=null;trains.length=0;occupiedSensors.clear();
  pistonMotions.clear();movingBlocks.clear();
  doorMotions.clear();doorPending.clear();
  resetCircuit();
@@ -5928,12 +6313,17 @@ function loadWorld(i){
  for(const [k,value] of world.circuit||[]){
    const b=circuitType(cells[k]);
    if(isPiston(b)&&value)redDriven.add(k);
+   if(isTurnout(b)&&value)turnedRails.add(k);
    if(isPanel(b)&&value)redPower.set(k,1);
    if(b===RED_BUTTON&&value)redButtons.set(k,elapsed+value);
    if(isRelay(b)&&value)redOutputs.add(k);
    if(b===RED_TORCH&&!value)redOutputs.delete(k)
  }
  fauna.restore(world.animals);
+ for(const tr of validTrains(world.trains,world.blocks)){
+   trains.push(tr);
+   for(const c of tr.cars)if(c.aboard)riding=c
+ }
  buildAll();
  particles.length=actions.length=redo.length=0;changed=false;hit=null;
  stopHand();$('#loot').hidden=true;
@@ -5941,12 +6331,15 @@ function loadWorld(i){
  resetHunt(world.health);
  if(world.pose)Object.assign(avatar,world.pose,{vy:0,ground:false});
  if(world.survival)avatar.fly=false;
- if(!world.pose||blocked(avatar.x,avatar.y,avatar.z))homePoint();
+ if(riding)mountPose(riding);
+ else if(!world.pose||blocked(avatar.x,avatar.y,avatar.z))homePoint();
  bob=slope=0;refreshBelt();
  if(i===-1)world=null
 }
 function homePoint(){
+ riding=null;
  let x=7.5,z=26.5,y=surface(floor(x),floor(z))+1;
+ while(y<H&&wagonInWay(x,y,z))y++;
  Object.assign(avatar,{x,y,z,yaw:-.30,pitch:-.02,vy:0,fly:false,ground:false});slope=bob=0
 }
 function refreshBelt(){
@@ -5973,7 +6366,7 @@ function choose(i){
  }
  $('#blockName').textContent=itemName(id);
  const holder=$('#heldTool');holder.replaceChildren();
- if(isLadder(id)||isPanel(id)||itemNames[id]&&!handModel(id))holder.append(blockIcon(id))
+ if(isRail(id)||isLadder(id)||isPanel(id)||itemNames[id]&&!handModel(id))holder.append(blockIcon(id))
 }
 function showStats(){
  fuseAlert();
@@ -5981,11 +6374,16 @@ function showStats(){
  const stamp=('0'+hour).slice(-2)+':'+('0'+minute).slice(-2);
  if($('#hour').textContent!==stamp)$('#hour').textContent=stamp;
  $('#sun').classList.toggle('night',hour<6||hour>=19);
- const ladder=ladderAt(avatar),status=$('#flight'),mode=avatar.fly?'Vol':'Échelle';
- status.hidden=$('#descend').hidden=!avatar.fly&&!ladder;
+ const ladder=ladderAt(avatar),status=$('#flight');
+ const mode=riding?trainStatus(trainOf(riding)):pushedTrain?trainStatus(pushedTrain,true):avatar.fly?'Vol':'Échelle';
+ $('#descend').hidden=!riding&&!avatar.fly&&!ladder;
+ status.hidden=!pushedTrain&&$('#descend').hidden;
  if(status.textContent!==mode)status.textContent=mode;
  $('#fly').style.background=avatar.fly?'#649739':'';
- $('#fly').hidden=!!world?.survival;
+ $('#fly').hidden=!!world?.survival||!!riding;
+ $('#hud').classList.toggle('aboard',!!riding);
+ $('#rise').setAttribute('aria-label',riding?'Freiner':'Sauter ou monter');
+ $('#descend').setAttribute('aria-label',riding?'Quitter le wagon':'Descendre');
  const tag=$('#region');
  tag.hidden=!world?.biomes;
  if(!tag.hidden){
@@ -6001,17 +6399,24 @@ function showStats(){
  if(prefs.coords)$('#coords').textContent=[avatar.x,avatar.y,avatar.z].map(floor).join(' ');
  const label=$('#wildName');
  const available=world&&!clean&&viewMode!==2&&!hunt.target?.m;
- const seen=available?observeAnimal():null;
+ const vehicle=available?wagonTarget():null;
+ const seen=available&&!vehicle?observeAnimal():null;
  const bridge=available&&hit&&conductsDust(hit.b)?bridgeLevel(index(hit.x,hit.y,hit.z)):-1;
- const machine=available&&hit&&(bridge>=0||isPanel(hit.b)||isPiston(hit.b)||circuitPiece(hit.b)||hit.b===RED_LAMP||hit.b===RED_BLOCK)&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight');
+ const machine=available&&hit&&(bridge>=0||isPanel(hit.b)||isPiston(hit.b)||circuitPiece(hit.b)||hit.b===RED_LAMP||hit.b===RED_BLOCK||isRail(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight');
  const onRungs=available&&(ladder||isLadder(hit?.b));
- label.hidden=!seen&&!machine&&!onRungs;
+ label.hidden=!seen&&!machine&&!onRungs&&!vehicle;
+ if(vehicle){
+   const caption=wagonCaption(vehicle);
+   if(label.textContent!==caption)label.textContent=caption;
+   return
+ }
  if(machine){
    const k=index(hit.x,hit.y,hit.z),b=circuitType(hit.b),trigger=fine?'Clic droit':'↔';
    const level=redPower.get(isDoor(b)?doorBase(k):isPiston(b)&&b>=PISTON_HEAD?pistonPartner(k):k)||0;
    const caption=bridge>=0?'Pont de redstone · '+bridge+'/15':
      isPanel(b)?(level?(isHatch(b)?'Trappe':'Porte')+' alimentée · '+level+'/15':panelMaterial(b)?itemName(b)+' · Redstone requise':trigger+(panelOpen(b)?' · Fermer':' · Ouvrir')):
      isPiston(b)?(level?'Piston alimenté · '+level+'/15':trigger+' · Actionner le piston'):
+     isRail(b)?(isCart(hotbar[selected])?trigger+' · Poser le wagon':isTurnout(b)?turnoutCaption(k,trigger):b===RAIL&&[LEVER,TURNOUT].includes(hotbar[selected])?trigger+' · Installer un aiguillage':itemName(b)+(b===RAIL?'':level?' · Actif':' · Inactif')):
      b===REDSTONE?'Redstone · '+level+'/15':
      b===PLATE?(level?'Plaque de pression · 15/15':'Plaque de pression · Marche dessus'):
      isRelay(b)?'Répéteur · 0,'+relayDelay(b)+' s · '+trigger:
@@ -6027,6 +6432,15 @@ function showStats(){
  }
 }
 const clips=FX.map(src=>new Audio(src));
+const wheelClicks=[new Audio(FX[0]),new Audio(FX[0])];
+function clickRails(lead){
+  if(!prefs.sound)return;
+  const p=wagonAt(lead),distance=hypot(p.x-avatar.x,p.y-avatar.y,p.z-avatar.z);
+  if(distance>=14)return;
+  const side=(floor(p.x)+floor(p.z))&1,click=wheelClicks[side];
+  click.volume=.105*(1-distance/14);click.playbackRate=side?.82:1.04;
+  click.currentTime=0;click.play().catch(()=>{})
+}
 function effect(i,rate=1,gain=1){
  if(!prefs.sound)return;
  const a=clips[i];
@@ -6042,7 +6456,7 @@ function switchSound(){prefs.sound=!prefs.sound;soundIcon();effect(0,1.3,.5);sav
 
 /* Déplacement continu et traversée de la grille pour la visée. */
 const radius=.295,tall=1.77;
-function blocked(x,y,z,r=radius,h=tall){
+function blocked(x,y,z,r=radius,h=tall,terrainOnly=false){
  if(abs(x)>B-r||abs(z)>B-r||y<0||y>H+10)return true;
  for(let a=floor(x-r);a<=floor(x+r);a++)
   for(let b=floor(y+.0001);b<=floor(y+h-.0001);b++)
@@ -6050,7 +6464,7 @@ function blocked(x,y,z,r=radius,h=tall){
      const tile=get(a,b,c);
      if(isHatch(tile)?hatchIntersects(tile,a,b,c,x,y,z,r,h):isDoor(tile)?doorIntersects(tile,a,c,x,z,r):solid(tile))return true
    }
- return false
+ return !terrainOnly&&wagonInWay(x,y,z,r,h)
 }
 function travel(axis,d){
  if(!d)return;
@@ -6058,8 +6472,9 @@ function travel(axis,d){
  let start=p[axis];
  p[axis]+=d;
  if(!blocked(p.x,p.y,p.z))return;
+ const vehicle=axis!=='y'&&wagonInWay(p.x,p.y,p.z);
  // Une trappe posée sur le sol forme un seuil de trois seizièmes de bloc.
- if(axis!=='y'&&p.ground&&!p.fly){
+ if(!vehicle&&axis!=='y'&&p.ground&&!p.fly){
    const rise=floor(p.y+.0001)+doorThickness-p.y;
    if(rise>.0001&&rise<=doorThickness+.0001&&!blocked(p.x,p.y+rise,p.z)){
      p[axis]=start;
@@ -6069,7 +6484,7 @@ function travel(axis,d){
      p[axis]=start+d
    }
  }
- if(axis!=='y'&&prefs.step&&p.ground&&!p.fly&&!blocked(p.x,p.y+1,p.z)){
+ if(!vehicle&&axis!=='y'&&prefs.step&&p.ground&&!p.fly&&!blocked(p.x,p.y+1,p.z)){
    p[axis]=start;
    if(!blocked(p.x,p.y+1,p.z)){
      p[axis]+=d;p.y+=1;slope=clamp(slope-1,-1.2,0);return
@@ -6128,19 +6543,427 @@ function climb(p,ladder,dx,dz,up,down,dt){
  }
  return [dx,dz]
 }
+// Les voitures sont ordonnées de la tête à la queue. Leur abscisse t suit
+// le sens dir même quand la vitesse est négative. Un tronçon par attelage.
+// Au pied d’une rampe la caisse s'incline sur toute sa longueur. Interpoler
+// l'angle évite que le haut de la caisse recule sur la personne qui pousse.
+function wagonAt(car){
+  const p=railPose(car.k,car.t,car.dir),edge=min(car.t,1-car.t);
+  const half=.48;
+  if(edge>=half)return p;
+  const front=car.t>.5,port=railExit(car,front);
+  if(!port)return p;
+  const q=railPose(port.k,front?0:1,port.dir);
+  if(q.slope===p.slope)return p;
+  const blend=(half-edge)/(2*half);
+  const angle=mix(Math.asin(p.slope),Math.asin(q.slope),blend);
+  p.y+=(front?1:-1)*half*blend*(q.slope/q.level-p.slope/p.level);
+  p.level=cos(angle);p.slope=sin(angle);
+  return p
+}
+const trainOf=car=>trains.find(tr=>tr.cars.includes(car));
+const engineOf=tr=>tr.cars.find(c=>c.id===ENGINE&&c.fuel>0)||tr.cars.find(c=>c.id===ENGINE);
+const coalFuel=id=>id===COAL||id===103;
+const heading=p=>Math.atan2(p.tx,-p.tz);
+function setRailDirection(car){
+  const {a,b}=railPath(car.k);
+  if(car.dir!==a&&car.dir!==b)car.dir=b;
+  return car.dir===b?a:b
+}
+function railExit(car,forward,checkSignal=false){
+  const back=setRailDirection(car),exit=forward?car.dir:back;
+  const k=railNeighbor(car.k,exit);
+  if(k<0)return null;
+  const {a,b}=railPath(k);
+  if(a!==-exit&&b!==-exit)return checkSignal&&isTurnout(cells[k])?closedTurnout:null;
+  return {k,dir:forward?(a===-exit?b:a):-exit}
+}
+function moveCar(car,delta){
+  let t=car.t+delta;
+  const forward=delta>0;
+  if(forward?t<=.5:t>=.5)return {k:car.k,dir:car.dir,t};
+  const next=railExit(car,forward,true);
+  if(next===closedTurnout)return next;
+  if(!next||obstructs(cells[next.k+L])||car===riding&&obstructs(cells[next.k+2*L])&&next.k>car.k+N)return null;
+  if(t>1||t<0)return {...next,t:t+(forward?-1:1)};
+  return {k:car.k,dir:car.dir,t}
+}
+function mountPose(car){
+  const p=wagonAt(car);
+  Object.assign(avatar,{x:p.x,y:p.y+.22,z:p.z,vy:0,fly:false,ground:true});
+  bob=slope=walkAmount=0
+}
+function leaveWagon(force=false){
+  if(!riding)return;
+  const p=wagonAt(riding),x=floor(p.x),z=floor(p.z),y=riding.k>>16;
+  const a=abs(p.tx)>.7?[0,1]:[1,0];
+  for(const [dx,dz] of [a,[-a[0],-a[1]],[a[1],a[0]],[-a[1],-a[0]],[0,0]]){
+    for(const dy of [0,1,-1]){
+      const i=x+dx,j=y+dy,h=z+dz;
+      if(!solid(get(i,j-1,h))||get(i,j,h)===LAVA||blocked(i+.5,j,h+.5))continue;
+      if((dx||dz)&&trains.some(tr=>tr.cars.some(c=>c.k===index(i,j,h))))continue;
+      Object.assign(avatar,{x:i+.5,y:j,z:h+.5,vy:0,ground:true});riding=null;
+      tutorialEnd=0;showStats();return
+    }
+  }
+  const top=p.y+.67*p.level+.505*abs(p.slope)+.002;
+  if(!blocked(p.x,top,p.z)){
+    Object.assign(avatar,{x:p.x,y:top,z:p.z,vy:0,ground:false});riding=null;
+    tutorialEnd=0;showStats();return
+  }
+  if(force){riding=null;avatar.vy=0}else toast('Pas de place pour descendre ici.',1100)
+}
+function boardWagon(tr,car){
+  if(obstructs(cells[car.k+L])){toast('Il faut de la place au-dessus du wagon.',1200);return}
+  riding=car;mountPose(car);
+  avatar.yaw=heading(wagonAt(car))+(tr.sign<0?PI:0);avatar.pitch=-.12;
+  wagonHelp(tr);showStats();effect(0,.84)
+}
+function wagonHelp(tr){
+  const motor=engineOf(tr);
+  $('#tutorial').textContent=fine?'Z / S · Rouler　Espace · Freiner　Maj · Sortir　V · Vue'+(motor?'　Clic droit · Moteur':''):
+    'Stick · Rouler　■ Freiner　↓ Sortir'+(motor?'   ↔ Moteur':'');
+  tutorialEnd=performance.now()+9000;$('#tutorial').style.opacity='1'
+}
+function newTrain(cars,sign=1){
+  return {cars,sign,speed:0,running:false,brake:true}
+}
+function placeWagon(k,id){
+  if(!isRail(cells[k])){toast('Pose le wagon sur un rail.',1300);return}
+  if(!stock(id)){toast('Ce wagon manque dans ton sac.',1200);return}
+  if(obstructs(cells[k+L])||trains.some(tr=>tr.cars.some(c=>c.k===k))){
+    toast('La voie est occupée.',1200);return
+  }
+  let dir=railPath(k).b;
+  const p=railPose(k);
+  if(p.tx*sin(avatar.yaw)-p.tz*cos(avatar.yaw)<-1e-6)dir=railPath(k).a;
+  const car={id,k,dir,t:.5,fuel:0};
+  if(id===CARGO)car.cargo={};
+  let train=null;
+  for(const tr of trains){
+    if(abs(tr.speed)>.01||tr.running)continue;
+    for(const front of [true,false]){
+      const end=tr.cars[front?0:tr.cars.length-1],port=railExit(end,front);
+      if(port?.k!==k)continue;
+      Object.assign(car,port,{t:end.t});
+      if(occupiedTrack(car,id)){toast('La voie est occupée.',1200);return}
+      tr.cars[front?'unshift':'push'](car);train=tr;
+      if(id===ENGINE)tr.sign=front?1:-1;
+      break
+    }
+    if(train)break
+  }
+  if(!train&&occupiedTrack(car,id)){toast('La voie est occupée.',1200);return}
+  if(!train)trains.push(newTrain([car]));
+  else joinOppositeEnd(train,car);
+  if(world.survival){adjust(id,-1);refreshBelt()}
+  changed=true;effect(0,.73);
+  toast(train?'Attelage · '+train.cars.length+' wagons':id===ENGINE?'Moteur · Ajoute du charbon':itemName(id)+' posé',1300)
+}
+// Une voiture intercalée peut réunir deux rames, même si leurs repères sont inversés.
+function joinOppositeEnd(tr,car){
+  const front=tr.cars[0]===car,port=railExit(car,front);
+  if(!port)return;
+  for(const other of trains){
+    if(other===tr||other.running||abs(other.speed)>.01)continue;
+    const c=other.cars.find(c=>c.k===port.k);
+    if(!c)continue;
+    const flip=c.dir!==port.dir;
+    if(c!==other.cars[(front!==flip)?other.cars.length-1:0])continue;
+    if(flip){
+      other.cars.reverse();
+      for(const wagon of other.cars)wagon.dir=setRailDirection(wagon)
+    }
+    for(const wagon of other.cars)wagon.t=car.t;
+    tr.cars=front?other.cars.concat(tr.cars):tr.cars.concat(other.cars);
+    if(other.cars.some(c=>c.id===ENGINE))tr.sign=front?1:-1;
+    trains.splice(trains.indexOf(other),1);
+    break
+  }
+}
+function dismantleWagon(tr,car){
+  if(pushedTrain===tr)pushedTrain=null;
+  if(car===riding)leaveWagon(true);
+  const at=tr.cars.indexOf(car),tail=tr.cars.splice(at+1);
+  tr.cars.pop();tr.running=false;tr.brake=true;tr.speed=0;
+  if(!tr.cars.length)trains.splice(trains.indexOf(tr),1);
+  if(tail.length)trains.push(newTrain(tail,tr.sign));
+  if(world.survival)adjust(car.id,1);
+  if(car.cargo)for(const [id,n] of Object.entries(car.cargo))adjust(+id,n);
+  changed=true;refreshBelt();effect(1,.8)
+}
+function wagonTarget(){
+  if(!trains.length||riding)return null;
+  const e=eye(),v=[sin(e.yaw)*cos(e.pitch),sin(e.pitch),-cos(e.yaw)*cos(e.pitch)];
+  let limit=trace(e,v,6,true),target=null;
+  for(const tr of trains)for(const car of tr.cars){
+    const p=wagonAt(car);
+    if(abs(e.x-p.x)>7||abs(e.z-p.z)>7)continue;
+    const d=hitDistance(e,v,p,limit,{size:.45,height:car.id===CART?.7:car.id===ENGINE?1.19:1});
+    if(d<limit){limit=d;target=car}
+  }
+  // Un levier de quai n'est pas un mur, mais doit rester cliquable
+  // quand un wagon se trouve juste derrière lui.
+  if(target&&circuitControl(trace(e,v,limit)?.b))return null;
+  return target
+}
+function onboardControl(){
+  const control=trace();
+  return control&&circuitControl(control.b)?control:null
+}
+function engineControl(tr,motor,id){
+  if(!motor){toast(fine?'Z ou S pour pousser le wagon.':'Utilise le stick pour rouler.',1200);return}
+  if(!riding&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))){
+    tr.sign*=-1;tr.speed=0;toast('Sens de marche inversé',1100);return
+  }
+  if(coalFuel(id)&&stock(id)){
+    if(motor.fuel>1160){toast('Réserve pleine',1000);return}
+    if(world.survival){adjust(id,-1);refreshBelt()}
+    motor.fuel+=40;tr.running=true
+  }else if(tr.running)tr.running=false;
+  else{
+    if(!engineOf(tr)?.fuel){
+      if(world.survival){toast('Ajoute du charbon ou du charbon de bois.',1700);return}
+      motor.fuel=40
+    }
+    tr.running=true
+  }
+  tr.brake=!tr.running;changed=true;effect(0,.6);
+  toast(tr.running?'Départ · '+Math.ceil(motor.fuel)+' s de réserve':'Arrêt du moteur',1300)
+}
+function wagonAction(car,which,held){
+  const tr=trainOf(car);
+  if(which===1){pinItem(car.id);return}
+  if(which===0){if(!riding)dismantleWagon(tr,car);else wagonKey('Space');return}
+  if(riding||car.id===ENGINE)engineControl(tr,riding?engineOf(tr):car,held);
+  else if(car.id===CART)boardWagon(tr,car);
+  else openCraft('chest',car)
+}
+function senseTrains(){
+  if(!trains.length&&!occupiedSensors.size)return;
+  const active=new Set();
+  for(const tr of trains)for(const c of tr.cars)if(cells[c.k]===SENSOR_RAIL)active.add(c.k);
+  for(const k of occupiedSensors)if(!active.has(k)){
+    occupiedSensors.delete(k);
+    if(cells[k]!==RED_TORCH&&!isRelay(cells[k]))redOutputs.delete(k);
+    redDirty=true
+  }
+  for(const k of active)if(!occupiedSensors.has(k)||!redOutputs.has(k)){
+    occupiedSensors.add(k);redOutputs.add(k);redDirty=true
+  }
+}
+// Un appui bref peut se terminer entre deux images sur un écran tactile.
+function wagonKey(code){
+  if(!riding)return;
+  if(code==='ShiftLeft'||code==='ShiftRight'){leaveWagon();return true}
+  if(code==='Space'){
+    const tr=trainOf(riding);tr.brake=true;tr.running=false;tr.waiting=false;
+    return true
+  }
+}
+// Même volume pour un véhicule en marche, une pose et un corps en déplacement.
+// On projette la boîte verticale de l'occupant sur les axes de la caisse,
+// puis on tient compte de l’inclinaison de la voie.
+function touchesWagon(p,id,x,y,z,r,h,margin=0){
+  const dx=x-p.x,dz=z-p.z;
+  if(abs(dx)>2.6||abs(dz)>2.6)return false;
+  const length=.505+margin,height=id===CART?.67:id===CARGO?1.12:1.14;
+  const lateral=dx*p.tz-dz*p.tx,extent=(abs(p.tx)+abs(p.tz))*r;
+  if(abs(lateral)>=.475+extent)return false;
+  const along=dx*p.tx+dz*p.tz,c=p.level,s=p.slope,tilt=abs(s);
+  if(y>=p.y+c*height+length*tilt||y+h<=p.y-length*tilt)return false;
+  if(abs(along+s*height*.5)>=extent+c*length+tilt*height*.5)return false;
+  const mid=y+h*.5-p.y;
+  return abs(c*along+s*mid)<length+c*extent+tilt*h*.5&&
+         abs(c*mid-s*along-height*.5)<height*.5+c*h*.5+tilt*extent
+}
+function wagonInWay(x,y,z,r=radius,h=tall){
+  for(const tr of trains)for(const car of tr.cars){
+    if(abs((car.k&255)-B+.5-x)>3||abs((car.k>>8&255)-B+.5-z)>3)continue;
+    if(touchesWagon(wagonAt(car),car.id,x,y,z,r,h))return true
+  }
+  return false
+}
+const animalRadius=a=>a.species?.r??(a.rabbit?.28:.47);
+const animalHeight=a=>a.species?.height??(a.rabbit?.79:1.26);
+function animalMeetsWagon(a,x,y,z){
+  return trains.length&&wagonInWay(x,y,z,animalRadius(a),animalHeight(a))
+}
+function occupiedTrack(pos,id,driver=false,margin=0,pushing=false){
+  const p=wagonAt(pos);
+  // Le joueur qui pousse reste en contact avec la caisse, même après un arrêt.
+  if(!driver&&touchesWagon(p,id,avatar.x,avatar.y,avatar.z,radius,tall,pushing?0:margin))return true;
+  for(const m of monsters){
+    if(m.dead||m.life<=0)continue;
+    const b=breeds[m.kind];
+    if(touchesWagon(p,id,m.x,m.y,m.z,b.r,b.height,margin))return true
+  }
+  for(const a of fauna.animals){
+    if(a.dead||abs(a.x-p.x)>2.6||abs(a.z-p.z)>2.6)continue;
+    const h=animalHeight(a),y=animalFoot(a,elapsed)-(a.kind==='fish'?h*.5:0);
+    if(touchesWagon(p,id,a.x,y,a.z,animalRadius(a),h,margin))return true
+  }
+  return false
+}
+function trainBlocked(tr,positions,forward){
+  const front=positions[forward?0:positions.length-1],port=railExit(front,forward);
+  for(const other of trains)if(other!==tr)for(const car of other.cars){
+    if(positions.some(p=>p.k===car.k))return true;
+    if(port?.k===car.k){
+      const t=car.dir===port.dir?car.t:1-car.t;
+      if(forward?front.t>t+.03:front.t<t-.03)return true
+    }
+  }
+  return false
+}
+function walkingIntent(){
+  const key=s=>keys.has(s)?1:0;
+  const strafe=key('KeyD')-max(key('KeyA'),key('KeyQ'))+stick.x;
+  const forward=max(key('KeyW'),key('KeyZ'))-key('KeyS')+stick.z;
+  const len=hypot(strafe,forward),scale=max(1,len),s=sin(avatar.yaw),c=cos(avatar.yaw);
+  return {x:(s*forward+c*strafe)/scale,z:(-c*forward+s*strafe)/scale,len}
+}
+// Seule une marche vers une extrémité libre transmet un effort à la rame.
+// La tangente locale donne le sens de poussée, y compris dans un virage.
+function pushOnFoot(tr,walk){
+  if(!walk||walk.len<=.12||tr.running)return 0;
+  for(const sign of [1,-1]){
+    const car=tr.cars[sign>0?tr.cars.length-1:0],p=wagonAt(car);
+    const dx=p.x-avatar.x,dz=p.z-avatar.z,along=walk.x*p.tx+walk.z*p.tz;
+    if(sign*along<=.5*min(1,walk.len)||sign*(dx*p.tx+dz*p.tz)<=0)continue;
+    if(abs(dx*p.tz-dz*p.tx)>.51)continue;
+    // Deux millièmes de bloc couvrent la marge laissée par travel.
+    if(touchesWagon(p,car.id,avatar.x,avatar.y,avatar.z,radius,tall,.002))return along
+  }
+  return 0
+}
+function stepTrains(dt){
+  pushedTrain=null;
+  if(!trains.length)return;
+  if(riding&&(keys.has('ShiftLeft')||keys.has('ShiftRight')))leaveWagon();
+  const walk=!riding&&avatar.ground&&!avatar.fly&&!keys.has('Space')?walkingIntent():null;
+  for(const tr of [...trains]){
+    const broken=tr.cars.find(c=>!isRail(cells[c.k]));
+    if(broken){dismantleWagon(tr,broken);continue}
+    const driver=riding&&tr.cars.includes(riding);
+    const facing=driver&&cos(avatar.yaw-heading(wagonAt(riding)))<0?-1:1;
+    const push=driver?facing*clamp(+(keys.has('KeyW')||keys.has('KeyZ'))-keys.has('KeyS')+stick.z,-1,1):pushOnFoot(tr,walk);
+    const brake=driver&&keys.has('Space');
+    if(brake){tr.brake=true;tr.running=false;tr.waiting=false}
+    else if(abs(push)>.12){
+      if(!driver)pushedTrain=tr;
+      tr.sign=Math.sign(push);tr.brake=false
+    }
+    let boost=false,slow=false,gravity=0;
+    for(const c of tr.cars){
+      setRailDirection(c);
+      if(cells[c.k]===BOOST_RAIL){
+        if(redPower.has(c.k))boost=true;else slow=true
+      }
+      gravity-=wagonAt(c).slope*5/tr.cars.length
+    }
+    const motor=tr.running&&engineOf(tr);
+    if(!motor?.fuel)tr.running=false;
+    if(boost&&!brake)tr.brake=false;
+    const powered=boost||tr.running||abs(push)>.12;
+    const v=tr.brake||slow&&!powered?0:tr.sign*(boost?7:tr.running?5:abs(push)*3.1);
+    let speed=tr.speed;
+    if(tr.brake||slow&&!powered)speed-=clamp(speed,-14*dt,14*dt);
+    else{
+      const accel=boost?10:tr.running?4.1:powered?3.7:1.05;
+      speed+=clamp(v-speed,-dt*accel,dt*accel)+gravity*dt*(powered?.48:1);
+      if(slow)speed=clamp(speed,-1.2,1.2);
+      speed=clamp(speed,-8,8)
+    }
+    tr.speed=speed;
+    if(abs(speed)<.00001){tr.speed=0;tr.waiting=false;continue}
+    const delta=dt*speed,old=driver?heading(wagonAt(riding)):0;
+    const positions=tr.cars.map(c=>moveCar(c,delta));
+    if(positions.includes(closedTurnout)){
+      // Le train attend l'ouverture de sa branche sans changer de sens ni brûler de charbon.
+      tr.speed=0;tr.waiting=2*Math.sign(speed);continue
+    }
+    if(positions.some(p=>!p)||trains.length>1&&trainBlocked(tr,positions,speed>0)){
+      tr.sign=speed>0?-1:1;tr.running=false;tr.brake=true;tr.speed=0;
+      if(driver)toast('Arrêt · Sens de marche inversé',1100);
+      continue
+    }
+    // Valider la rame entière avant de déplacer le premier essieu. Le moteur
+    // garde sa réserve et repart seulement quand la voie est dégagée.
+    const clearance=tr.waiting*speed>0?.09:0;
+    if(positions.some((pos,i)=>occupiedTrack(pos,tr.cars[i].id,driver,clearance,!driver&&push*speed>0))){
+      tr.speed=0;tr.waiting=Math.sign(speed);continue
+    }
+    tr.waiting=false;
+    const crossed=tr.cars[0].k!==positions[0].k;
+    for(let i=0;i<positions.length;i++)Object.assign(tr.cars[i],positions[i]);
+    if(crossed)clickRails(tr.cars[0]);
+    if(tr.running){
+      motor.fuel=max(0,motor.fuel-dt);
+      if(!engineOf(tr).fuel){tr.running=false;if(driver)toast('Réserve vide · Ajoute du charbon',1700)}
+    }
+    if(driver){
+      const turn=heading(wagonAt(riding))-old;
+      avatar.yaw+=Math.atan2(sin(turn),cos(turn))
+    }
+  }
+}
+function trainStatus(tr,onFoot=false){
+  const speed=abs(tr.speed).toFixed(1).replace('.',',')+' bl/s';
+  if(abs(tr.waiting)===2)return 'Aiguillage fermé';
+  if(onFoot)return tr.waiting?'Voie occupée':'Poussée · '+speed;
+  const fuel=tr.cars.reduce((sum,c)=>sum+c.fuel,0);
+  return (tr.waiting?'Voie occupée':speed)+(engineOf(tr)?' · '+Math.ceil(fuel)+' s':'')
+}
+function wagonCaption(car){
+  const key=fine?'Clic droit':'↔';
+  if(car.id===CART)return key+' · Monter dans le wagon';
+  if(car.id===CARGO)return key+' · Ouvrir le wagon-coffre';
+  return 'Moteur · '+Math.ceil(car.fuel)+' s · '+key+(coalFuel(hotbar[selected])?' +40 s':trainOf(car).running?' · Arrêter':' · Démarrer')
+}
+function snapshotTrains(){
+  return trains.map(tr=>({...tr,cars:tr.cars.map(c=>({...c,cargo:c.cargo?{...c.cargo}:undefined,aboard:c===riding}))}))
+}
+function validTrains(raw,blocks){
+  const clean=[];
+  if(!Array.isArray(raw)||!raw.length)return clean;
+  const map=new Map(blocks),taken=new Set();
+  for(const tr of raw){
+    if(!Array.isArray(tr?.cars))continue;
+    const cars=[];
+    for(const c of tr.cars){
+      if(!Number.isInteger(c?.id)||!isCart(c.id)||!isRail(map.get(c.k))||taken.has(c.k)||!sides.includes(c.dir))continue;
+      taken.add(c.k);
+      const car={id:c.id,k:c.k,dir:c.dir,t:Number.isFinite(c.t)?clamp(c.t,0,1):.5,
+        fuel:c.id===ENGINE&&Number.isFinite(c.fuel)?clamp(c.fuel,0,1200):0,aboard:c.id===CART&&c.aboard===true};
+      if(c.id===CARGO)car.cargo=readItems(c.cargo);
+      cars.push(car)
+    }
+    if(cars.length)clean.push({cars,sign:tr.sign===-1?-1:1,running:tr.running===true,brake:tr.brake!==false,
+      waiting:[-2,-1,1,2].includes(tr.waiting)?tr.waiting:0,speed:Number.isFinite(tr.speed)?clamp(tr.speed,-8,8):0})
+  }
+  return clean
+}
 function simulate(dt){
  let p=avatar;
  // Sonder aussi les pas intermédiaires, même si les deux extrémités du trajet sont hors de la plaque.
  if(redPlates.size)pressPlates(p,radius);
  const k=s=>keys.has(s)?1:0;
+ if(riding){
+   mountPose(riding);
+   p.yaw+=(k('ArrowRight')-k('ArrowLeft'))*dt*1.95;
+   p.pitch=clamp(p.pitch+(k('ArrowUp')-k('ArrowDown'))*dt*1.6,-1.553,1.553);
+   if(prefs.cycle)clockHour=(clockHour+dt/45)%24;
+   return
+ }
  const medium=immersed(p.x,p.y+.42,p.z),lava=medium===LAVA;
- let strafe=k('KeyD')-max(k('KeyA'),k('KeyQ'))+stick.x,forward=max(k('KeyW'),k('KeyZ'))-k('KeyS')+stick.z;
+ const walkInput=walkingIntent();
  const ladder=ladderAt(p),down=max(k('ShiftLeft'),k('ShiftRight'));
  // Garder Espace enfoncée à la sortie ne doit pas provoquer un saut.
  p.climbHeld=!!(k('Space')&&(ladder||p.climbHeld));
- let len=hypot(strafe,forward),run=!p.fly&&!ladder&&down;
- let speed=(p.fly?8.7:lava?1.9:medium?3.5:5)*(run?1.66:1)*dt/max(1,len);
- let dx=(sin(p.yaw)*forward+cos(p.yaw)*strafe)*speed,dz=(-cos(p.yaw)*forward+sin(p.yaw)*strafe)*speed;
+ const run=!p.fly&&!ladder&&down;
+ const speed=(p.fly?8.7:lava?1.9:medium?3.5:5)*(run?1.66:1)*dt;
+ let dx=walkInput.x*speed,dz=walkInput.z*speed;
  if(p.fly)p.vy=(k('Space')-down)*7;
  else if(ladder)[dx,dz]=climb(p,ladder,dx,dz,k('Space'),down,dt);
  else if(medium)p.vy=k('Space')?(lava?2.7:4):max(lava?-1.8:-3,p.vy-5*dt);
@@ -6154,7 +6977,7 @@ function simulate(dt){
    p.vy=0;
    if(!dy)p.ground=blocked(p.x,p.y-.002,p.z)
  }
- const walk=p.ground&&!p.fly&&len>.15;
+ const walk=p.ground&&!p.fly&&walkInput.len>.15;
  walkAmount=mix(walkAmount,walk?1:0,min(1,dt*13));
  if(walk)walking+=dt*(run?15:10.4);
  bob=mix(bob,walk?sin(walking)*.036:0,min(1,dt*19));slope*=Math.exp(-dt*13);
@@ -6165,6 +6988,11 @@ function simulate(dt){
 let viewMode=0,walkAmount=0;
 function eye(){
  const {x,y,z,yaw,pitch}=avatar;
+ if(riding){
+   const p=wagonAt(riding),lift=1.42,lean=p.slope*lift;
+   const incline=Math.asin(p.slope)*cos(yaw-heading(p));
+   return {x:x-lean*p.tx,y:p.y+lift*p.level,z:z-lean*p.tz,yaw,pitch:clamp(pitch+incline,-1.55,1.55),fov:prefs.view,menu:false}
+ }
  let level=y+1.6+bob+slope;
  if(solid(get(floor(x),floor(level),floor(z))))level=y+1.6;
  return {x,y:level,z,yaw,pitch,fov:prefs.view,menu:false}
@@ -6180,13 +7008,15 @@ function cycleView(){
 function playerCamera(){
   const e=eye();
   if(!viewMode)return e;
-  const front=viewMode===2,a=e.yaw+(front ? .315 : 0),tilt=front?clamp(.06-e.pitch,-.30,.9):e.pitch;
+  const front=viewMode===2,sign=front?1:-1,a=e.yaw+(riding?(front?.72:-.59):front?.315:0);
+  const tilt=riding?sign*clamp(.19-avatar.pitch+.83*max(0,sign*(e.pitch-avatar.pitch)),-.3,1.08):
+    front?clamp(.06-e.pitch,-.30,.9):e.pitch;
   const lens=Math.tan(e.fov*PI/360);
-  const pivot={x:e.x,y:avatar.y+(front ? .93 : 1.6)+slope,z:e.z};
+  const pivot={x:riding?avatar.x:e.x,y:avatar.y+(riding?.61:front?.93:1.6)+slope,z:riding?avatar.z:e.z};
   const forward=[sin(a)*cos(tilt),sin(tilt),-cos(a)*cos(tilt)];
   const side=[cos(a),0,sin(a)],up=[-sin(a)*sin(tilt),cos(tilt),cos(a)*sin(tilt)];
   const wide=min(1,scene.width/scene.height);
-  const back=front?max(2.08,1.78/lens):-max(2.84,2.77/lens);
+  const back=riding?(front?1:-1)*max(3.55,3/lens):front?max(2.08,1.78/lens):-max(2.84,2.77/lens);
   const offset=forward.map((n,i)=>n*back+(front?0:side[i]*.72*wide+up[i]*.26));
   const len=hypot(...offset),dir=offset.map(v=>v/len);
   let dist=len;
@@ -6198,12 +7028,16 @@ function playerCamera(){
   }
   if(dist<1.08)return e;
   const x=pivot.x+dir[0]*dist,y=pivot.y+dir[1]*dist,z=pivot.z+dir[2]*dist;
-  const goal=front?0:hunt.target?.distance??trace(e,forward,12,true);
-  const dx=e.x+goal*forward[0]-x,dy=(front?pivot.y:e.y)+goal*forward[1]-y,dz=e.z+goal*forward[2]-z;
+  const goal=front||riding?0:hunt.target?.distance??trace(e,forward,12,true);
+  const dx=pivot.x+goal*forward[0]-x,dy=(front||riding?pivot.y:e.y)+goal*forward[1]-y,dz=pivot.z+goal*forward[2]-z;
   return {x,y,z,yaw:Math.atan2(dx,-dz),pitch:Math.atan2(dy,hypot(dx,dz)),fov:e.fov,menu:false,external:viewMode}
 }
 // Centre et dimensions locales de la sélection, communs au rayon et au cadre.
-function targetBounds(b){
+function targetBounds(b,k=-1){
+ if(isRail(b)){
+   const path=railPath(k),h=path.ha||path.hb?1:.15;
+   return [.5,h/2,.5,1,h,1]
+ }
  if(isHatch(b))return hatchBounds(b);
  if(isDoor(b))return doorBounds(b);
  if(!mounted(b)){
@@ -6215,7 +7049,7 @@ function targetBounds(b){
  return [.5+nx*(depth-1)/2,.5,.5+nz*(depth-1)/2,nx?depth:w,h,nz?depth:w]
 }
 function hitThinBlock(v,b,pos,unit,range){
- const bounds=targetBounds(b);
+ const bounds=targetBounds(b,index(...v));
  let enter=-Infinity,exit=range,axis=0;
  for(let i=0;i<3;i++){
    const center=v[i]+bounds[i]-pos[i],half=bounds[i+3]/2;
@@ -6241,7 +7075,7 @@ function trace(origin=eye(),direction=null,range=7.5,wallsOnly=false){
  let next=v.map((i,k)=>unit[k]===0?Infinity:((unit[k]>0?i+1:i)-pos[k])/unit[k]);
  let n=[0,0,0],currentFlow=null;
  const start=get(...v);
- if(isPanel(start)||!wallsOnly&&(isLadder(start)||hotbar[selected]!==LIGHTER&&mounted(start))){
+ if(isPanel(start)||!wallsOnly&&(isRail(start)||isLadder(start)||hotbar[selected]!==LIGHTER&&mounted(start))){
    const part=hitThinBlock(v,start,pos,unit,range);
    if(part)return wallsOnly?part.distance:part
  }
@@ -6253,7 +7087,7 @@ function trace(origin=eye(),direction=null,range=7.5,wallsOnly=false){
    n[0]=n[1]=n[2]=0;n[a]=-step[a];
    let b=get(...v);
    if(!b)continue;
-   if(isPanel(b)||mounted(b)){
+   if(isPanel(b)||mounted(b)||!wallsOnly&&isRail(b)){
      if(mounted(b)&&(wallsOnly||!isLadder(b)&&hotbar[selected]===LIGHTER))continue;
      const part=hitThinBlock(v,b,pos,unit,range);
      if(part)return wallsOnly?part.distance:part;
@@ -6280,6 +7114,7 @@ function trace(origin=eye(),direction=null,range=7.5,wallsOnly=false){
  }
 }
 function toggleFlight(){
+ if(riding){leaveWagon();return}
  if(world.survival){toast('Le vol est disponible en mode Créatif.',1600);return}
  avatar.fly=!avatar.fly;avatar.vy=0;
  if(avatar.fly&&avatar.ground)travel('y',.22);
@@ -6479,6 +7314,13 @@ function healPlayer(id=109){
   else toast(message,1500)
 }
 function sourceHint(id){
+  if(isTurnout(id))return 'Pose-le au centre d’un T. Un clic droit change l’entrée commune. Le levier ou la redstone choisit la sortie. Le trait jaune montre la voie ouverte.';
+  if(id===RAIL)return 'Pose une voie continue sur des blocs solides. Relie deux directions pour un virage ou monte d’un bloc pour une pente. Utilise un levier sur un rail pour en faire un aiguillage.';
+  if(id===BOOST_RAIL)return 'Alimente le rail par la redstone pour accélérer. Hors tension, il freine le convoi.';
+  if(id===SENSOR_RAIL)return 'Émet un signal de redstone au passage de chaque wagon. Essaie une lampe à côté.';
+  if(id===CART)return 'Pose les wagons sur des rails voisins pour les atteler. À pied, marche contre une extrémité du convoi pour le pousser sans charbon. Clic droit pour monter, Z et S pour rouler, Espace pour freiner, Maj pour sortir.';
+  if(id===ENGINE)return 'Un clic droit avec du charbon ou du charbon de bois donne 40 s de marche. Sans charbon en main, un clic droit arrête ou relance le moteur. Maj + clic droit inverse le sens.';
+  if(id===CARGO)return 'Pose-le sur un rail voisin pour l’atteler. Clic droit pour ranger des ressources en Survie. Clic gauche pour récupérer le wagon et sa cargaison.';
   if(isLadder(id))return 'À l’établi, dispose sept bâtons en H pour obtenir trois échelles. Fixe-les sur un mur, l’une au-dessus de l’autre. Place le dernier barreau juste sous la trappe.';
   if(isHatch(id))return (hatchMaterial(id)?'Ouverture par redstone uniquement.':'Clic droit ou ↔ pour ouvrir et fermer. Accepte aussi la redstone.')+' Vise le haut ou le bas du côté d’un bloc pour régler sa hauteur. Deux trappes identiques côte à côte s’ouvrent ensemble.';
   if(isDoor(id))return (doorMaterial(id)?'Ouverture par redstone uniquement.':'Clic droit ou ↔ pour ouvrir et fermer. Accepte aussi la redstone.')+' Prévois deux cases en hauteur. Deux portes identiques côte à côte forment une entrée double.';
@@ -6650,13 +7492,14 @@ function trackCircuit(k,old,b){
   }
   if(circuitType(b)!==RED_BUTTON)redButtons.delete(k);
   if(!isPiston(b))redDriven.delete(k);
+  if(isTurnout(old)&&!isTurnout(b)){turnedRails.delete(k);pendingTurnouts.delete(k)}
   redDelays.delete(k);
   if(circuitType(b)===RED_TORCH)redOutputs.add(k);
   else if(!isRelay(old)||!isRelay(b))redOutputs.delete(k);
   if(old===RED_LAMP||b===RED_LAMP)markFluid(k,true,true)
 }
 function resetCircuit(){
-  for(const set of [redNodes,redPlates,plateUntil,redButtons,redOutputs,redDelays,redDriven,redPower])set.clear();
+  for(const set of [redNodes,redPlates,plateUntil,redButtons,redOutputs,redDelays,redDriven,redPower,turnedRails,pendingTurnouts])set.clear();
   playerPlate=-1;plateStatus.hidden=true;
   redDirty=true;redCause=null;redRetryAt=Infinity
 }
@@ -6731,7 +7574,7 @@ function runSignal(){
     if(isRelay(b))return to-k===relayDir(b);
     if(b===RED_TORCH)return to!==supportOf(k);
     if(poweredSupports.has(k))return true;
-    return b===REDSTONE||b===RED_BLOCK||b===LEVER_ON||b===PLATE||b===RED_BUTTON
+    return b===REDSTONE||b===RED_BLOCK||b===LEVER_ON||b===PLATE||b===SENSOR_RAIL||b===RED_BUTTON
   }
   function input(k,except=-1){
     let value=0;
@@ -6778,10 +7621,10 @@ function runSignal(){
       const signal=q=>isHatch(b)?input(q):max(input(q),input(q+L));
       const n=max(signal(k),twin>=0?signal(twin):0);
       if(n){power.set(k,n);if(twin>=0)power.set(twin,n)}
-    }else if(b===RED_LAMP||b===EXPLOSIVE||isPiston(b)){
+    }else if(isTurnout(b)||b===BOOST_RAIL||b===RED_LAMP||b===EXPLOSIVE||isPiston(b)){
       let n=input(k);
-      // La lampe lit le niveau du pont sous elle sans réinjecter de courant dans les pistes.
-      if(b===RED_LAMP&&k>=L)n=max(n,bridgeLevel(k-L,power));
+      // Un récepteur peut lire le pont sous lui sans réalimenter les pistes.
+      if((isTurnout(b)||b===RED_LAMP)&&k>=L)n=max(n,bridgeLevel(k-L,power));
       if(n)power.set(k,n)
     }
   }
@@ -6795,13 +7638,18 @@ function stepCircuits(dt){
     redDelays.delete(k);redDirty=true;
     if(event.on)redOutputs.add(k);else redOutputs.delete(k)
   }
-  if(!redDirty)return;
+  senseTrains();
+  if(!redDirty){
+    for(const k of pendingTurnouts)updateTurnout(k);
+    return
+  }
   redDirty=false;
   const previous=redPower;
   redPower=runSignal();
   const drives=[],doors=[];
   for(const k of redNodes){
     const b=cells[k],on=redPower.has(k);
+    if(isTurnout(b)){updateTurnout(k);continue}
     if(previous.get(k)!==redPower.get(k))markFluid(k,true,b===RED_LAMP);
     if(b===EXPLOSIVE&&on&&!previous.has(k)&&!burning.has(k)&&!soaked(k))startFire(k);
     if(isPanel(b)){
@@ -7031,12 +7879,20 @@ function togglePiston(k,returning=null,wired=false){
   effect(0,opening?.87:1.13,.53);hit=trace();
   return true
 }
-const pickedItem=b=>isTorch(b)?TORCH:isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
+const pickedItem=b=>isTurnout(b)?TURNOUT:isTorch(b)?TORCH:isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
 const minedItem=b=>isDoor(b)&&doorTop(b)?0:b===COAL_ORE?COAL:b===RED_ORE?REDSTONE:pickedItem(b);
 function interact(which,finished=null){
  if(!playing||paused)return;
  const held=hotbar[selected];
  if(finished&&(!world.survival||held!==finished.held||fighting))return;
+ if(riding&&which===2){
+   const control=onboardControl();
+   if(control){useCircuit(index(control.x,control.y,control.z),control.b);return true}
+ }
+ const vehicle=riding||wagonTarget();
+ if(vehicle&&!finished&&(which||!fighting&&!ranged(held)&&toolType(held)!==3)){
+   wagonAction(vehicle,which,held);return true
+ }
  if(which===0&&ranged(held))return;
  if(which===0&&(toolType(held)===3||fighting)){attackNearby();return}
  if(which===0){
@@ -7056,6 +7912,10 @@ function interact(which,finished=null){
  if(which!==2){
    k=miningBase(info);if(k<0)return;
    x=(k&255)-B;y=k>>16;z=(k>>8&255)-B;b=cells[k]
+ }
+ if(which===2&&isCart(held)&&isRail(b)){placeWagon(k,held);return true}
+ if(which===2&&(isTurnout(b)||b===RAIL&&(held===LEVER||held===TURNOUT))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
+   configureTurnout(k,held);return true
  }
  if(which===2&&isPanel(b)&&held!==LIGHTER&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
    useDoor(isHatch(b)?k:doorBase(k));return true
@@ -7105,9 +7965,10 @@ function interact(which,finished=null){
    }
    if(solid(b))collectParts(k)
  }else{
+   if(isCart(held)){toast('Vise un rail pour poser le wagon.',1300);return true}
    let id=held===111?WATER:held===112?LAVA:held;
    if(!palette.includes(id)||!stock(held)){toast('Choisis un bloc à poser dans ton inventaire.',1400);return}
-   const replaceGrass=(circuitPiece(id)||id===TORCH)&&plant(b)&&!isLadder(b)&&!circuitPiece(b)&&!isTorch(b);
+   const replaceGrass=(circuitPiece(id)||id===TORCH||isRail(id))&&plant(b)&&!isRail(b)&&!isLadder(b)&&!circuitPiece(b)&&!isTorch(b);
    if(id===TORCH&&n[1]<0&&!replaceGrass){toast('Vise le dessus ou le côté d’un bloc solide.',1300);return}
    if(canMount(id)&&solid(b)&&n[1]===0)id=mountId(id,sides.indexOf(n[0]+n[2]*N));
    if(id===LADDER){
@@ -7119,15 +7980,16 @@ function interact(which,finished=null){
        if(!solid(b)||n[1]!==0){toast('Vise le côté d’un bloc solide pour fixer l’échelle.',1500);return}
        id+=sides.indexOf(n[0]+n[2]*N);x+=n[0];z+=n[2]
      }
-   }else if(!replaceGrass&&!(id===b&&flow[index(x,y,z)])&&(!plant(b)||plant(id)||mounted(b)||circuitPiece(b))){x+=n[0];y+=n[1];z+=n[2]}
+   }else if(!replaceGrass&&!(id===b&&flow[index(x,y,z)])&&(!plant(b)||plant(id)||mounted(b)||isRail(b)||circuitPiece(b))){x+=n[0];y+=n[1];z+=n[2]}
    if(!inside(x,y,z)){toast('Limite du monde atteinte.',1400);return}
    let at=get(x,y,z);
    if(isLadder(id)&&(y<1||at&&!bladeTypes.includes(at))){toast('Laisse une case libre devant le mur.',1200);return}
-   if(solid(at)||mounted(at)||at===id&&!flow[index(x,y,z)])return;
+   if(isRail(id)&&at&&!bladeTypes.includes(at)){toast('Il faut une case libre pour le rail.',1100);return true}
+   if(solid(at)||isRail(at)||mounted(at)||at===id&&!flow[index(x,y,z)])return;
    if(isTorch(id)&&liquid(at)||isTorch(at)&&plant(id)||(isWall(id)||isTorch(id))&&circuitPiece(at))return;
    const base=supportOf(index(x,y,z),id),support=cells[base];
    if(plant(id)&&(base<0||!solid(support)||isPanel(support)||isPiston(support)&&support>=PISTON_HEAD||movingBlocks.has(base))){
-     toast(isLadder(id)?'Il faut un mur derrière l’échelle.':circuitPiece(id)?'Pose ce composant sur un bloc solide.':isTorch(id)?'Fixe la torche sur le dessus ou le côté d’un bloc solide.':'Choisis un sol pour cette plante.',1400);return
+     toast(isLadder(id)?'Il faut un mur derrière l’échelle.':isRail(id)?'Pose le rail sur un bloc solide.':circuitPiece(id)?'Pose ce composant sur un bloc solide.':isTorch(id)?'Fixe la torche sur le dessus ou le côté d’un bloc solide.':'Choisis un sol pour cette plante.',1400);return
    }
    if(isHatch(id)){
      if(y<1||at&&!bladeTypes.includes(at)){toast('Il faut une case libre pour poser la trappe.',1400);return}
@@ -7146,6 +8008,7 @@ function interact(which,finished=null){
      return abs(m.x-x-.5)<.5+b.r&&abs(m.z-z-.5)<.5+b.r&&m.y<y+1&&m.y+b.height>y
    })){toast('Un monstre occupe cet emplacement.',1300);return}
    if(isPiston(id))id+=pistonFacing();
+   if(id===TURNOUT)id=turnoutFacing(x,z);
    if(id===REPEATER)id+=((Math.round(avatar.yaw/(PI/2))%4)+4)%4;
    if(isDoor(id)){
      if(!placeDoor(list,x,y,z,id))return true
@@ -7173,7 +8036,7 @@ function interact(which,finished=null){
      recordAction(list)
    }
    effect(which===0?1:0,.93+Math.random()*.17);
-   if(!which){burst(x,y,z,isLadder(b)?8:isPanel(b)?(panelMaterial(b)?11:8):pickedItem(b));toolSwing()}
+   if(!which){burst(x,y,z,isRail(b)?11:isLadder(b)?8:isPanel(b)?(panelMaterial(b)?11:8):pickedItem(b));toolSwing()}
    hit=trace()
  }
 }
@@ -8130,6 +8993,7 @@ function findPassage(m){
       const tile=get(x,y,z);
       if(seen.has(k)||!support(get(x,y-1,z))||tile===LAVA||tile===WATER&&!aquatic||burning.has(k-L))continue;
       if(obstructs(get(x,y,z))||obstructs(get(x,y+1,z))||y<here.y&&obstructs(get(x,here.y+1,z)))continue;
+      if(wagonInWay(x+.5,y,z+.5,breeds[m.kind].r,breeds[m.kind].height))continue;
       seen.add(k);
       const cost=here.cost+1;
       open.push({x,y,z,cost,rank:cost+distance(x,z)*1.12,prev:here})
@@ -8142,6 +9006,7 @@ function findPassage(m){
 function tryWalk(m,dx,dz){
   const x=m.x+dx,z=m.z+dz;
   if(m.kind===BLOB&&biomeAt(x,z)!==MARSH)return false;
+  if(wagonInWay(x,m.y,z,breeds[m.kind].r,breeds[m.kind].height))return false;
   let y=m.y;
   if(!freeFor(m,x,y,z)){
     if(m.kind===2||m.vy<-.01)return false;
@@ -8214,7 +9079,7 @@ function moveBeast(m,dt,dx,dz,d,chasing,retreat){
       const y=m.y+m.vy*dt;
       if(freeFor(m,m.x,y,m.z))m.y=y;
       else{
-        if(m.vy<0){m.y=Math.round(m.y);if(m.vy< -1.5)m.rest=.14}
+        if(m.vy<0){if(freeFor(m,m.x,Math.round(m.y),m.z))m.y=Math.round(m.y);if(m.vy< -1.5)m.rest=.14}
         m.vy=0
       }
     }
@@ -8233,7 +9098,7 @@ function moveBeast(m,dt,dx,dz,d,chasing,retreat){
     m.vy=max(-12,m.vy-dt*20);
     const y=m.y+dt*m.vy;
     if(freeFor(m,m.x,y,m.z))m.y=y;
-    else{m.y=Math.round(m.y);m.vy=0}
+    else{if(freeFor(m,m.x,Math.round(m.y),m.z))m.y=Math.round(m.y);m.vy=0}
   }
   m.moving=false;m.climbing=false;
   if(!speed)return;
@@ -8303,7 +9168,7 @@ function updateBeast(m,dt){
   const p=avatar,b=breeds[m.kind],night=isHunting();
   const dx=p.x-m.x,dz=p.z-m.z,d=hypot(dx,dz),dy=p.y+.93-m.y-b.height*.5;
   const distance=hypot(d,p.y-m.y);
-  if(distance>45||!freeFor(m,m.x,m.y,m.z)){
+  if(distance>45||blocked(m.x,m.y,m.z,b.r,b.height,true)){
     monsters.splice(monsters.indexOf(m),1);return
   }
   m.hurt=max(0,m.hurt-dt*4.2);m.attack=max(0,m.attack-dt*3.7);
@@ -8453,13 +9318,13 @@ function huntHud(){
   targetBox.hidden=!target;
   crosshair.classList.toggle('hostile',!!target);
   crosshair.classList.toggle('close',close&&!!world?.survival);
-  const symbol=shooting?'Tir':close||blade||aim?.animal?'⚔':'−';
+  const symbol=riding?'■':shooting?'Tir':close||blade||aim?.animal?'⚔':'−';
   if($('#breakBlock').textContent!==symbol)$('#breakBlock').textContent=symbol;
-  const place=$('#addBlock'),action=hit&&(isPanel(hit.b)||isPiston(hit.b)||circuitControl(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')?'↔':held===LIGHTER?'Feu':'+';
+  const place=$('#addBlock'),action=riding||wagonTarget()?'↔':hit&&(isTurnout(hit.b)||isPanel(hit.b)||isPiston(hit.b)||circuitControl(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')?'↔':held===LIGHTER?'Feu':'+';
   if(place.textContent!==action){
     place.textContent=action;place.setAttribute('aria-label',action==='↔'?'Actionner':held===LIGHTER?'Allumer':'Poser')
   }
-  $('#breakBlock').setAttribute('aria-label',shooting?'Tirer':close||blade||aim?.animal?'Frapper':'Casser ou attaquer');
+  $('#breakBlock').setAttribute('aria-label',riding?'Freiner':shooting?'Tirer':close||blade||aim?.animal?'Frapper':'Casser ou attaquer');
   if(!target)return;
   const m=target.m,b=breeds[m.kind];
   const neutral=!world.survival||m.kind===3&&!isHunting()&&!(m.provoked>0);
@@ -8490,6 +9355,7 @@ function modeField(parent,survival){
 let clean=false,onBack, tutorialEnd=0,lastSave=0,stamp=0,previousLock=false;
 const fine=matchMedia('(pointer:fine)').matches;
 function clearKeys(){
+ pushedTrain=null;
  cancelAim();
  keys.clear();stopHand();drag=false;stick.x=stick.z=0;$('#nub').style.transform=''
 }
@@ -8544,6 +9410,7 @@ function play(){
    const dig=world.survival?'Maintenir pour récolter':'Casser';
    $('#tutorial').innerHTML=fine?'<kbd>ZQSD</kbd> ou <kbd>WASD</kbd> Se déplacer　 <kbd>Espace</kbd> Sauter　 '+special+'　 <kbd>E</kbd> Inventaire<br>Clic gauche · '+dig+'　 Clic droit · Poser　 <kbd>I</kbd> Personnage　 <kbd>V</kbd> Vue　 <kbd>Échap</kbd> Pause':'Glisse pour regarder · − '+dig+' · + Poser · ↑ Sauter · ••• Inventaire';
    tutorialEnd=performance.now()+(fine?10500:6200);
+   if(riding)wagonHelp(trainOf(riding));
    effect(0,1.3,.44)
  }
  $('#tutorial').style.opacity=tutorialEnd>performance.now()?'1':'0';
@@ -9499,7 +10366,7 @@ function stationLink(parent,id){
 }
 function drawChest(body){
   const v=craftView,k=v.k=nearStation(CHEST,v.k),p=world.pack;
-  if(k<0){stationLink(body,CHEST);return 'Chaque coffre conserve son propre contenu.'}
+  if(k===-1){stationLink(body,CHEST);return 'Chaque coffre conserve son propre contenu.'}
   if(!world.survival){
     node('p',body,'craftNotice','Les coffres conservent les ressources du mode Survie. En Créatif, tu disposes de tout le catalogue.');
     return 'Repasse en Survie pour retrouver tes réserves.'
@@ -9508,9 +10375,9 @@ function drawChest(body){
   button(v.all?'Pile entière':'Un par un',()=>{v.all=!v.all;paintCraft()},'tiny',header);
   const frame=node('div',body,'craftFrame');
   for(const take of [false,true]){
-    const items=take?p.bins[k]||{}:p.items;
+    const items=take?(k.id===CARGO?k.cargo:p.bins[k]||{}):p.items;
     const pane=node('div',frame,'craftPanel');
-    craftHeading(pane,take?'Coffre':'Sac',take?'Retirer':'Déposer');
+    craftHeading(pane,take?(k.id===CARGO?'Wagon-coffre':'Coffre'):'Sac',take?'Retirer':'Déposer');
     const slots=node('div',pane,'craftStrip');
     for(const id of craftIds.filter(i=>items[i])){
       const b=slot(id,-1,e=>{
@@ -9547,17 +10414,19 @@ function recipeList(parent,bench,oven){
   const simple=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   function fill(){
     ul.replaceChildren();
-      const choices=v.filter==='Redstone'?[...recipes].sort((a,b)=>Number(b.group==='Redstone')-Number(a.group==='Redstone')):recipes;
-      for(const r of choices){
+    let first=null;
+    const choices=v.filter==='Redstone'?[...recipes].sort((a,b)=>Number(b.group==='Redstone')-Number(a.group==='Redstone')):recipes;
+    for(const r of choices){
       if(v.uses&&!r.pattern.some(line=>line.includes(v.uses)))continue;
       const cook=r.station===KILN;
       const inputs=[...ingredients(r).keys()];
-      const electric=r.group==='Redstone'||r.out===STICKY||r.out===PISTON||r.out===EXPLOSIVE||isPanel(r.out);
+      const electric=r.group==='Redstone'||r.out===TURNOUT||r.out===BOOST_RAIL||r.out===SENSOR_RAIL||r.out===STICKY||r.out===PISTON||r.out===EXPLOSIVE||isPanel(r.out);
       if(v.filter==='Butin'?!inputs.some(lootIngredient):v.filter==='Redstone'?!electric:v.filter!=='Tout'&&v.filter!==r.group)continue;
       const origin=lootGuide.filter(row=>row.drops.some(([id])=>inputs.includes(id))).map(row=>row.name);
         if(!simple([itemName(r.out),stationName(r.station),electric?'redstone':'',...inputs.map(itemName),...origin].join(' ')).includes(simple(v.query.trim())))continue;
       const available=cook?fuelOrder.some(id=>kilnLimit(r,oven,id)>0):r.station===BENCH&&!bench?0:batches(r);
       if(v.possible&&!available)continue;
+      if(!first&&!cook)first=r;
       const line=button('',()=>{
         if(cook){craftTab('kiln',r,-1,true);return}
         v.recipe=r;v.message='';paintCraft()
@@ -9575,10 +10444,15 @@ function recipeList(parent,bench,oven){
     const n=ul.children.length;
     summary.textContent=n+' recette'+(n>1?'s':'');
     if(!n)node('p',ul,'hint','Aucune recette trouvée. Modifie la recherche ou les filtres.');
-    ul.scrollTop=0
+    ul.scrollTop=0;
+    return first
   }
   search.oninput=()=>{v.query=search.value;fill()};
-  groups.onchange=()=>{v.filter=groups.value;fill()};fill()
+  groups.onchange=()=>{
+    v.filter=groups.value;
+    const first=fill();
+    if(first&&!ul.querySelector('.picked')){v.recipe=first;v.message='';paintCraft(true)}
+  };fill()
 }
 function manualStock(pane,size){
   const v=craftView;
@@ -9909,6 +10783,82 @@ function hatchWorkshop(item){
   }
   place(1,-1,LEVER);place(2,1,PLATE);place(3,0,RED_BUTTON)
 }
+function railWorkshop(item){
+  item.plain=item.biomes=true;
+  item.clock=9.4;
+  item.pose={x:7.5,y:16,z:24.48,yaw:0,pitch:-.354,fly:false};
+  item.bar=[COAL,RAIL,CART,ENGINE,CARGO,BOOST_RAIL,SENSOR_RAIL,TURNOUT,LEVER];
+  item.pack.items[COAL]=4;item.pack.bar[1]=5;item.pack.bar[0]=COAL;
+  const scene=new Map(),place=(x,y,z,b)=>scene.set(index(7+x,y,21+z),b);
+  function track(x,z,h=0,id=RAIL){
+    for(let i=0;i<h;i++)if(i===h-1||x%5===0||z>=-15||i===h-2&&abs(x%5)===1)
+      place(x,15+i,z,i===h-1?21:11);
+    place(x,15+h,z,id===BOOST_RAIL?RED_BLOCK:h?14:11);
+    place(x,16+h,z,id);
+    if(id===SENSOR_RAIL)place(x,16,z-1,RED_LAMP)
+  }
+  for(let x=-15;x<=15;x++){
+    track(x,0,0,abs(x)===6?SENSOR_RAIL:abs(x)===10?BOOST_RAIL:RAIL);
+    track(x,-22,4,abs(x)===7?BOOST_RAIL:RAIL);
+    if(x%5===0&&abs(x)<15){
+      for(const z of [-23,-21]){
+        for(let y=16;y<21;y++)place(x,y,z,y===20?21:11);
+        place(x,21,z,19)
+      }
+    }
+  }
+  for(const x of [-15,15])for(let n=1;n<22;n++){
+    const h=clamp(n-7,0,4);
+    track(x,-n,h,n===6||n===13||n===9?BOOST_RAIL:RAIL);
+    if(h)for(const d of [-1,1])place(x+d,15+h,-n,11)
+  }
+  for(let x=-5;x<=5;x++)for(let z=-5;z<=4;z++){
+    if(z===0)continue;
+    place(x,15,z,abs(z)===1?14:abs(x)===5?11:8);
+    if(z<0){
+      const edge=abs(x)===5||z===-5||z===-1;
+      place(x,20,z,edge?21:9);
+      if(!edge)place(x,21,z,9)
+    }
+  }
+  for(const x of [-4,4]){
+    for(const z of [-4,-2])for(let y=16;y<20;y++)place(x,y,z,y===16?11:5);
+    place(x,19,-1,19);place(x,19,-3,19);
+    for(const z of [1,4])place(x,16,z,19)
+  }
+  for(let x=-3;x<=3;x++){
+    place(x,16,-5,14);place(x,17,-5,10);place(x,18,-5,10);place(x,19,-5,14);
+    if(abs(x)>=2)place(x,16,-4,8)
+  }
+  place(-1,16,-4,BENCH);place(0,16,-4,KILN);place(1,16,-4,CHEST);
+  // Deux aiguillages en miroir. Le levier du quai commande les deux entrées
+  // de la petite boucle, sans toucher à la ligne du viaduc.
+  for(const x of [-3,3]){
+    place(x,16,0,TURNOUT+sides.indexOf(-Math.sign(x)));
+    for(let y=16;y<=18;y++)place(x,y,-5,0);
+    for(let z=-1;z>=-13;z--)track(x,z,0,z===-8?BOOST_RAIL:RAIL);
+    place(x,19,-5,19)
+  }
+  for(let x=-3;x<=3;x++)place(x,16,1,x===1?LEVER:REDSTONE);
+  for(let x=-2;x<=2;x++)track(x,-13,0,x===0?SENSOR_RAIL:RAIL);
+  for(const x of [-2,2]){
+    place(x,16,-12,11);place(x,17,-12,19);
+    for(let z=-10;z<=-7;z++)place(x,16,z,z%2?17:23)
+  }
+  for(const x of [-9,9])for(const z of [-5,-16]){
+    for(let y=16;y<=19;y++)place(x,y,z,5);
+    for(let h=3;h<=6;h++){
+      const size=h===6?0:h===5?1:2;
+      for(let i=-size;i<=size;i++)for(let j=-size;j<=size;j++)
+        if(abs(i)+abs(j)<=size+1)place(x+i,16+h,z+j,22)
+    }
+    for(let i=0;i<7;i++)place(x+2-i%5,16,z+2+floor(i/5),[16,17,23,28][i%4])
+  }
+  item.blocks=Array.from(scene);
+  item.trains=[newTrain([ENGINE,CART,CARGO].map((id,i)=>({
+    id,k:index(8-i,16,21),t:.5,dir:1,fuel:0,cargo:id===CARGO?{5:8}:undefined
+  })))]
+}
 function worldCreate(i){
  const rename=Number.isInteger(i);
  panel('create',rename?'Renommer':'Nouveau monde',worldSelect);
@@ -9921,10 +10871,14 @@ function worldCreate(i){
  if(seed){
    const selectLabel=node('label',undefined,'','Terrain');
    type=node('select');selectLabel.htmlFor=type.id='kind';
-   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes'])node('option',type,'',option);
+   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes','Atelier ferroviaire'])node('option',type,'',option);
    seed.placeholder='Aléatoire';
    const detail=node('p',undefined,'hint');
    type.onchange=()=>{
+     if(type.selectedIndex===7){
+       detail.textContent='Le levier du quai commande deux aiguillages. Éteint, il envoie le train sur le viaduc. Allumé, il ouvre la petite boucle derrière la gare. Monte au centre puis démarre au charbon.';
+       return
+     }
      if(type.selectedIndex===6){
        detail.textContent='Ouvre le bois à la main et le fer avec le levier ou la plaque. Descends par les échelles du mur central. Un bouton sous la trappe en fer permet de la rouvrir.';
        return
@@ -9952,7 +10906,12 @@ function worldCreate(i){
    if(type.selectedIndex===4)redstoneWorkshop(item);
    if(type.selectedIndex===5)doorWorkshop(item);
    if(type.selectedIndex===6)hatchWorkshop(item);
+   if(type.selectedIndex===7)railWorkshop(item);
    worlds.push(item);loadWorld(worlds.length-1);save();play();
+   if(type.selectedIndex===7){
+     $('#tutorial').textContent=(fine?'Clic droit':'Touche ↔')+' sur le levier pour choisir la boucle. Monte dans le wagon central, puis démarre avec le charbon.';
+     tutorialEnd=performance.now()+12000;$('#tutorial').style.opacity='1'
+   }
    if(type.selectedIndex===6){
      $('#tutorial').textContent=(fine?'Clic droit':'Touche ↔')+' sur le bois à gauche ou sur le levier à droite. Échelles côté centre · '+(fine?'Maj ↓ · Espace ↑':'↓ Descendre · ↑ Monter');
      tutorialEnd=performance.now()+7600;$('#tutorial').style.opacity='1'
@@ -10102,6 +11061,7 @@ window.addEventListener('keydown',e=>{
  if(code==='KeyI'){openCraft('hero');return}
  if(code==='KeyC'){openCraft();return}
  if(code==='KeyP'){pause();return}
+ if(wagonKey(code)&&code!=='Space')return;
  if(code==='KeyF')toggleFlight();
  if(code==='KeyR'){stopHand();if(ranged(hotbar[selected]))beginAim('R');else attackNearby()}
  if(code==='KeyH'){clean=!clean;display()}
@@ -10129,7 +11089,9 @@ for(let [id,action] of [['rise','Space'],['descend','ShiftLeft'],['breakBlock',0
  const el=$('#'+id);
  el.onpointerdown=e=>{
   el.setPointerCapture(e.pointerId);
-  if(typeof action==='string')keys.add(action);else useHand(action,'touch'+e.pointerId)
+  if(typeof action==='string'){
+    if(!wagonKey(action)||action==='Space')keys.add(action)
+  }else useHand(action,'touch'+e.pointerId)
  };
  el.onpointerup=e=>{releaseAim('touch'+e.pointerId);if(typeof action!=='string')releaseHand()};
  el.onlostpointercapture=()=>{if(typeof action==='string')keys.delete(action);else stopHand()}
@@ -10153,7 +11115,7 @@ function frame(now){
    stepPistons();
    stepDoors();
    let steps=max(1,Math.ceil(dt*100));
-   for(let i=0;i<steps;i++)simulate(dt/steps);
+   for(let i=0;i<steps;i++){stepTrains(dt/steps);simulate(dt/steps)}
    stepCircuits(dt);
    stepFluids(dt);
    fauna.step(dt,eye(),elapsed);
@@ -10161,7 +11123,7 @@ function frame(now){
    if(!paused)stepShots(dt);
    if(!mining&&hand!==null&&now>=nextHand){if(interact(hand))hand=null;nextHand=now+165}
    huntHud();
-   hit=paused||hunt.target||ranged(hotbar[selected])||toolType(hotbar[selected])===3?null:trace();
+   hit=paused?null:riding?onboardControl():wagonTarget()||hunt.target||ranged(hotbar[selected])||toolType(hotbar[selected])===3?null:trace();
    if(mining)stepMining(now,hit);
    if(now-lastStats>180){showStats();lastStats=now;$('#tutorial').style.opacity=tutorialEnd>now?'1':'0'}
    if(now-lastSave>(changed?850:5000)){save();lastSave=now}
@@ -10169,6 +11131,7 @@ function frame(now){
  const day=playing?smooth(5,7.3,clockHour)*(1-smooth(17.5,20,clockHour)):1;
  const camera=playing?playerCamera():panorama(elapsed);
  $('#hud').classList.toggle('facingPlayer',camera.external===2);
+ $('#heldTool').hidden=!!riding||!!camera.external;
  render(camera,elapsed,paused?0:dt,day,playing?prefs.range:202)
 }
 requestAnimationFrame(frame);

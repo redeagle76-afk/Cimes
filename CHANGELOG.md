@@ -1,5 +1,72 @@
 # Notes de version de Cimes
 
+## v0.50.0 — Un train pour les Cimes
+
+### Premier départ
+
+Dans **Mes mondes → Créer un monde**, choisis le terrain **Atelier ferroviaire**. Le levier du quai commande deux aiguillages. Laisse-le éteint pour parcourir les **104 rails du viaduc** ou active-le pour prendre la **boucle de 38 rails** derrière la gare.
+
+Fais un clic droit sur le wagon central pour monter. Avec le charbon sélectionné, regarde devant toi et refais un clic droit pour démarrer. Tu peux aussi viser le levier depuis ton siège pour changer de circuit. Sur écran tactile, utilise **↔**.
+
+### Construire une ligne
+
+Pose les rails sur des blocs solides. Ils se raccordent dans les virages et montent d’un bloc quand le support voisin est plus haut. À une jonction en T, un rail ordinaire reste droit. À l’arrêt, pose les wagons sur des rails voisins pour les atteler. Retirer le wagon du milieu sépare le convoi.
+
+- Le **wagon** transporte le joueur. Tu peux le faire rouler depuis le siège, sans moteur.
+- Le **wagon automoteur** entraîne tout le convoi. Chaque charbon ou charbon de bois fournit **40 secondes** de marche. Un clic droit avec un autre objet arrête ou relance le moteur. En Créatif, tu peux démarrer sans combustible.
+- Le **wagon-coffre** ouvre son propre stock en Survie. Clique sur les objets pour les transférer. Maj + clic déplace une pile. Si tu casses le wagon, son contenu revient dans ton sac.
+- Le **rail de propulsion** accélère le convoi quand il reçoit un signal de redstone et le ralentit hors tension.
+- Le **rail détecteur** émet un signal de niveau 15 tant qu’un wagon l’occupe. Essaie de poser une lampe de redstone à côté.
+
+### Aiguillages
+
+1. Pose un **aiguillage** au centre d’un T ou utilise un levier sur un rail ordinaire pour le transformer en aiguillage.
+2. Fais un clic droit sur l’aiguillage pour choisir l’entrée commune, marquée en turquoise. Le tracé jaune indique la voie ouverte et la barre rouge signale la branche fermée.
+3. Pose un autre levier à côté de l’aiguillage ou relie-le à un circuit de **redstone**. Sans signal, le train continue tout droit. Avec un signal, il bifurque. Si l’entrée est au pied du T, le train va à gauche sans signal et à droite avec un signal.
+
+Les trains peuvent circuler dans les deux sens. Si le signal change pendant le passage d’une rame, l’aiguillage attend le dernier wagon avant de prendre la position demandée. Un train motorisé qui arrive par la branche fermée attend sans brûler de charbon et repart dès que la voie s’ouvre.
+
+### Pousser à pied
+
+Moteur coupé, place-toi dans l’axe des rails, devant ou derrière le convoi. Marche contre le wagon de tête ou de queue pour pousser toute la rame sans consommer de charbon. Quand tu arrêtes de pousser, le train continue sur sa lancée. Le contact sur le côté laisse le convoi en place.
+
+### Voie occupée
+
+Le convoi s’arrête devant le joueur, un animal ou un monstre, en marche avant comme en marche arrière. Le moteur attend sans consommer de charbon et repart dès que le passage se libère. Un animal sous un pont ou une créature qui vole au-dessus du train peut passer librement.
+
+Les wagons à l’arrêt font obstacle. On peut les contourner, sauter par-dessus ou monter dans le wagon de voyageurs. Il faut dégager la voie pour y poser un nouveau wagon.
+
+### Commandes
+
+| Action | Clavier et souris | Écran tactile |
+|---|---|---|
+| Pousser à pied | Marche contre une extrémité avec Z ou W | Avance avec le stick contre une extrémité |
+| Choisir l’entrée d’un aiguillage à pied | Clic droit sur l’aiguillage | ↔ |
+| Actionner un levier, à pied ou à bord | Clic droit sur le levier | ↔ |
+| Monter, alimenter ou commander le moteur | Clic droit | ↔ |
+| Avancer ou reculer | Z ou W, S | Stick |
+| Freiner et couper le moteur | Espace | ■ |
+| Descendre | Maj | ↓ |
+| Changer de vue | V | Caméra |
+
+À pied, **Maj + clic droit** sur le moteur inverse le sens de marche. En bout de voie, le train s’arrête et repart en sens inverse au prochain démarrage. La vitesse et la réserve de charbon s’affichent à côté de l’heure.
+
+### Recettes de transport
+
+Les sept recettes figurent dans **Recettes → Transport**.
+
+| Objet obtenu | Ingrédients | Poste |
+|---|---|---|
+| 16 rails | 6 lingots de fer et 1 bâton | Établi |
+| 6 rails de propulsion | 6 lingots de cuivre, 1 bâton et 1 redstone | Établi |
+| 6 rails détecteurs | 6 lingots de fer, 1 plaque de pression et 1 redstone | Établi |
+| 1 aiguillage | 1 levier au-dessus d’un rail | À la main |
+| 1 wagon | 5 lingots de fer | Établi |
+| 1 wagon automoteur | 1 four au-dessus d’un wagon | À la main |
+| 1 wagon-coffre | 1 coffre au-dessus d’un wagon | À la main |
+
+Les sauvegardes et les exports de monde conservent les attelages, la vitesse, le sens de marche, le combustible, le chargement et ta place à bord. Les anciens mondes restent jouables.
+
 ## v0.49.0 — Torches murales, récolte et poursuites
 
 ### Miner en Survie
