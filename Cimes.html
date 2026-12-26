@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#382831">
-<title>Cimes • Un monde en blocs</title>
+<title>Cimes v0.51.0 • Un monde en blocs</title>
 <link rel="icon" href="data:,">
 <style>*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;touch-action:manipulation}
 :root{--ink:#33222b;--cream:#fff0ca;--edge:clamp(3px,.3vw,6px);--slot:clamp(37px,min(5.15vw,8.5vh),76px);--step:clamp(3px,.35vw,6px)}
@@ -268,6 +268,13 @@ main .craftNeed button{font-size:13px;gap:5px;line-height:1.12;text-align:left;m
 .craftNotice{padding:8px 9px;background:#e6c189;border-left:4px solid #99633b;font-size:13px}
 .craftNotice.good{background:#dbe69f;border-color:#60822c}
 .craftNotice button{margin-left:auto}
+.relicList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.relicList article{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:4px 10px;padding:10px 12px;color:#ffe7a4;background:linear-gradient(115deg,#49334a,#332434);border:3px solid #291927;box-shadow:inset 0 0 0 2px #8f674a}
+.relicList canvas{grid-row:span 2;width:52px;image-rendering:pixelated}
+.relicList small{color:#ffebdb;font-size:13px;line-height:1.35}
+.relicList strong{font-size:15px}
+.relicList .found{box-shadow:inset 0 0 0 2px #f4bf52}
+@media(max-width:620px){.relicList{grid-template-columns:1fr}.relicList article{padding:7px 9px}}
 .craftProgress{height:14px;background:#533637;border:2px solid #34212a}
 .craftProgress i{display:block;height:100%;background:#f79c30;box-shadow:inset 0 3px #ffdc65;transition:width .2s linear}
 .craftPanel .craftScroll+.hint{font-size:13px}
@@ -528,6 +535,7 @@ const REED=56,TUSSOK=57,MUD=58,OCHRE=59;
 const EXPLOSIVE=63;
 const RAIL=315,BOOST_RAIL=316,SENSOR_RAIL=317,CART=318,ENGINE=319,CARGO=320;
 // Les quatre états d'un aiguillage mémorisent son entrée commune dans l'ordre de sides.
+const ARROW_TRAP=332,isArrowTrap=b=>b>=ARROW_TRAP&&b<ARROW_TRAP+4;
 const TURNOUT=321,isTurnout=b=>b>=TURNOUT&&b<TURNOUT+4;
 const isRail=b=>b>=RAIL&&b<=SENSOR_RAIL||isTurnout(b),isCart=b=>b>=CART&&b<=CARGO;
 const turnedRails=new Set(),pendingTurnouts=new Set(),closedTurnout=Symbol('aiguillage fermé');
@@ -556,11 +564,16 @@ const circuitType=b=>isWall(b)?wallTypes[(b-WALL)>>2]:b;
 const canMount=b=>b===TORCH||b===LEVER||b===RED_BUTTON||b===RED_TORCH;
 const mountId=(type,side)=>(type===TORCH?WALL_TORCH:WALL+4*wallTypes.indexOf(type))+side;
 const isRelay=b=>b>=REPEATER&&b<RED_TORCH;
-const circuitPiece=b=>b===REDSTONE||b===LEVER||b===LEVER_ON||b>=RED_BUTTON&&b<=RED_TORCH||isWall(b);
-const circuitControl=id=>{const b=circuitType(id);return b===LEVER||b===LEVER_ON||b===RED_BUTTON||isRelay(b)};
-const powersSupport=b=>b===LEVER||b===LEVER_ON||b===RED_BUTTON||b===PLATE;
-const circuitHeight=b=>b===REDSTONE?.11:b===PLATE?.14:b===RED_BUTTON?.25:isRelay(b)?.33:b===RED_TORCH?1:.8;
-const circuitItem=id=>{const b=circuitType(id);return b===LEVER_ON?LEVER:isRelay(b)?REPEATER:b};
+// 330 et 331 sont réservés aux anciens filtres des sauvegardes.
+const DETECTOR=329,detectorIds=[DETECTOR,336,337,338];
+const isDetector=b=>b===DETECTOR||b>=336&&b<=338;
+const detectorRange=4,detectorHold=.6;
+const detectors=new Map();
+const circuitPiece=b=>b===REDSTONE||b===LEVER||b===LEVER_ON||b>=RED_BUTTON&&b<=RED_TORCH||isWall(b)||isDetector(b);
+const circuitControl=id=>{const b=circuitType(id);return b===LEVER||b===LEVER_ON||b===RED_BUTTON||isRelay(b)||isDetector(b)};
+const powersSupport=b=>b===LEVER||b===LEVER_ON||b===RED_BUTTON||b===PLATE||isDetector(b);
+const circuitHeight=b=>b===REDSTONE?.11:b===PLATE?.14:b===RED_BUTTON?.25:isRelay(b)?.33:b===RED_TORCH?1:isDetector(b)?.75:.8;
+const circuitItem=id=>{const b=circuitType(id);return b===LEVER_ON?LEVER:isRelay(b)?REPEATER:isDetector(b)?DETECTOR:b};
 // Les 5 bits de chaque variante codent direction, charnière, ouverture et moitié haute.
 const DOOR=211,doorNames=['Porte en bois','Porte en fer'];
 const IRON_ORE=98,IRON_INGOT=99;
@@ -585,7 +598,7 @@ const panelOpen=b=>isHatch(b)?hatchOpen(b):doorOpen(b);
 const panelItem=b=>isHatch(b)?hatchItems[hatchMaterial(b)]:doorItems[doorMaterial(b)];
 const doorFacing=[[0,-1],[1,0],[0,1],[-1,0]];
 const doorMotions=new Map(),doorPending=new Set();
-const circuitNode=b=>circuitPiece(b)||isTurnout(b)||b===BOOST_RAIL||b===SENSOR_RAIL||b===RED_LAMP||b===RED_BLOCK||b===EXPLOSIVE||b>=PISTON&&b<PISTON_HEAD||panelBase(b);
+const circuitNode=b=>isArrowTrap(b)||circuitPiece(b)||isTurnout(b)||b===BOOST_RAIL||b===SENSOR_RAIL||b===RED_LAMP||b===RED_BLOCK||b===EXPLOSIVE||b>=PISTON&&b<PISTON_HEAD||panelBase(b);
 const redNodes=new Set(),redPlates=new Set(),redButtons=new Map(),redDelays=new Map(),redOutputs=new Set(),redDriven=new Set();
 const plateUntil=new Map(),plateHold=.5,plateStatus=$('#plateStatus');
 let playerPlate=-1;
@@ -601,10 +614,12 @@ ids[RAIL]='Rail';ids[BOOST_RAIL]='Rail de propulsion';ids[SENSOR_RAIL]='Rail dé
 ids[TORCH]='Torche';
 for(let i=WALL_TORCH;isWallTorch(i);i++)ids[i]=ids[TORCH];
 ids[SLIME_BLOCK]='Bloc de slime';
+for(let i=ARROW_TRAP;isArrowTrap(i);i++)ids[i]='Piège à flèches';
 for(let i=PISTON;i<PISTON_HEAD+6;i++)ids[i]=i>=PISTON_HEAD?'Tête de piston':pistonItem(i)===STICKY?'Piston collant':'Piston';
 ids[REDSTONE]='Poudre de redstone';ids[RED_ORE]='Minerai de redstone';
 ids[LEVER]=ids[LEVER_ON]='Levier';ids[RED_BLOCK]='Bloc de redstone';ids[RED_LAMP]='Lampe de redstone';
 ids[RED_BUTTON]='Bouton';ids[PLATE]='Plaque de pression';ids[RED_TORCH]='Torche de redstone';
+for(const id of detectorIds)ids[id]='Détecteur de présence';
 for(let i=REPEATER;i<RED_TORCH;i++)ids[i]='Répéteur de redstone';
 for(let i=WALL;isWall(i);i++)ids[i]=ids[circuitType(i)];
 for(let i=DOOR;isDoor(i);i++)ids[i]=doorNames[doorMaterial(i)];
@@ -614,7 +629,10 @@ const BOW=114,CROSSBOW=115,ARROW=116,BOLT=117,LIGHTER=118;
 const WOOL=148,LEATHER=149,FUR=150,HORN=151,FEATHER=152,JELLY=153,SHELL=154,
       RAW_MEAT=155,RAW_FISH=156,ROAST=157,GRILLED_FISH=158,SHARD=159,FANG=160,DUST=161,
       STEW=162,BALM=163,SOUP=164,BONE=165,CORE=166,RAG=167,SLIME=168;
+const CAVE_GEM=325,MINE_SEAL=326,VAULT_EYE=327,BEACON_RELIC=328;
 const itemNames={
+  [CAVE_GEM]:'Géode d’azur',[MINE_SEAL]:'Sceau des mineurs',
+  [VAULT_EYE]:'Œil de la crypte',[BEACON_RELIC]:'Talisman des Cimes',
   [CART]:'Wagon', [ENGINE]:'Wagon automoteur', [CARGO]:'Wagon-coffre',
   [IRON_INGOT]:'Lingot de fer',
   [BONE]:'Os',[CORE]:'Noyau instable',[RAG]:'Lambeau de tissu',[SLIME]:'Slime',
@@ -660,9 +678,12 @@ palette.push(TORCH);
 palette.push(SLIME_BLOCK);
 palette.push(PISTON,STICKY);
 palette.push(RED_ORE,REDSTONE,LEVER,RED_BUTTON,PLATE,RED_TORCH,REPEATER,RED_LAMP,RED_BLOCK);
+palette.push(DETECTOR);
+palette.push(ARROW_TRAP);
 palette.push(IRON_ORE,...doorItems,...hatchItems,LADDER,RAIL,BOOST_RAIL,SENSOR_RAIL,TURNOUT);
-const N=256, B=N/2, L=N*N, H=80, SEA=12;
-const cells=new Uint16Array(H*L), peaks=new Int16Array(L);
+const N=256, B=N/2, L=N*N, BASE_HEIGHT=80, STRATA=56;
+let H=BASE_HEIGHT,SEA=12;
+const cells=new Uint16Array((BASE_HEIGHT+STRATA)*L), peaks=new Int16Array(L);
 const wallHeights=new Uint8Array(L);
 const lavaCells=new Set(),burning=new Map(),steam=new Map(),grassDistance=new Map();
 const leafTypes=[6,15,22,ACACIA,WILLOW,FROSTPINE],bladeTypes=[18,REED,TUSSOK];
@@ -932,7 +953,433 @@ function growRegions(seed,n,plain,pathX,tree){
   }
 }
 
-function generate(seed,plain=false,multi=false,savedAnimals=[]){
+// Sous-sol des nouvelles vallées. Les coordonnées des salles restent stables
+// même après la récolte de leurs minerais ou la destruction de leurs rails.
+const caveSites=[],mineEntrances=[];
+function hollowValleys(w,ground){
+  // La roche appartient au relief. Les objets mobiles et leurs supports
+  // rejoignent les modifications ordinaires du monde, une seule fois.
+  // validWorld fournit toujours une liste, même après retrait du dernier wagon.
+  const first=w.trains===undefined;
+  if(first)w.trains=[];
+  const rand=random(w.seed^0x513dc1);
+  function district(x0,z0,sign,deep){
+    const len=deep?34+floor(rand()*7):24+floor(rand()*7),line=deep?30:34;
+    const X=u=>x0+sign*u,Z=v=>z0-v;
+    const block=(u,y,v,id)=>put(X(u),y,Z(v),id);
+    const key=(u,y,v)=>index(X(u),y,Z(v));
+    const site=(u,y,v,kind)=>caveSites.push({x:X(u),y,z:Z(v),kind});
+    const place=(u,y,v,b)=>{
+      block(u,y,v,0);
+      if(first)w.blocks.push([key(u,y,v),b])
+    };
+    const loot=(u,y,v,items)=>{
+      place(u,y,v,CHEST);
+      if(first)w.pack.bins[key(u,y,v)]=items
+    };
+    const rock=()=>rand()<.13?29:rand()<.08?IRON_ORE:3;
+    const geology=(u,v)=>ground[column(X(u),Z(v))];
+    function passage(u,y,v,h,base){
+      block(u,y-1,v,base);
+      for(let j=0;j<h;j++){
+        block(u,y+j,v,0);
+        // Laisser une paroi de roche là où une galerie frôle un lac.
+        if(y+j<=SEA){
+          const k=key(u,y+j,v);
+          for(const d of sides)if(cells[k+d]===WATER)cells[k+d]=3;
+          if(j===h-1&&cells[k+L]===WATER)cells[k+L]=3
+        }
+      }
+    }
+    // Une bouche de roche et de mousse sur un talus, avec un palier éclairé.
+    const level=clamp(geology(0,0)+1,SEA+2,23);
+    mineEntrances.push({x:x0,y:level,z:z0,sign,line,len,deep});
+    for(let v=-7;v<=11;v++)for(let u=-7;u<=7;u++){
+      const d=hypot(u,(v-3)*.86);
+      const porch=v<=0&&abs(u)<=3;
+      if(d>7&&!porch)continue;
+      const base=geology(u,v);
+      const ridge=level+floor(5.8-.85*d+rand()*1.3);
+      const y=porch?level-1:max(base,ridge);
+      for(let j=surface(X(u),Z(v))+1;j>y;j--)block(u,j,v,0);
+      for(let j=min(y,base);j<y;j++)block(u,j,v,rock());
+      block(u,y,v,porch&&abs(u)<=1&&v>=-4?20:y>base+1&&rand()<.52?rock():1);
+      if(!porch&&rand()<.25)block(u,y+1,v,rand()<.84?18:28)
+    }
+    for(const s of [-1,1]){
+      for(let j=-1;j<3;j++)block(3*s,level+j,0,j===-1?11:j===2?14:5);
+      block(3*s,level+3,0,19);
+      block(2*s,level,-1,29);
+      for(let v=1;v<=4;v++)for(let j=0;j<=4;j++)block(3*s,level+j,v,rock())
+    }
+    // La voûte irrégulière rejoint les petites galeries du relief.
+    function grotto(cx,cy,cz,rx,rz){
+      const tilt=rand()*6;
+      for(let a=-rx-1;a<=rx+1;a++)for(let b=-rz-1;b<=rz+1;b++){
+        const u=cx+a,v=cz+b,d=hypot(a/rx,b/rz)+.083*sin(a*.86+tilt)*cos(b*.68)+rand()*.07;
+        if(d>1)continue;
+        const y=cy+floor(.82+.63*sin(a*.6+tilt)+.67*cos(b*.54));
+        const hi=min(geology(u,v)-2,cy+floor(2+4*(1-d*d)+rand()*1.5));
+        if(hi<y+1)continue;
+        passage(u,y,v,hi-y+1,rand()<.12?29:rock());
+        if(d>.71&&rand()<.075)block(u,y,v,rand()<.46?26:rock());
+        if(d<.82&&hi>=y+3&&rand()<.065){
+          const n=1+floor(rand()*min(3,hi-y-1));
+          for(let j=0;j<n;j++)block(u,hi-j,v,j===n-1&&rand()<.25?26:rock())
+        }
+        if(!(a%3||b%3))site(u,y,v,'cave')
+      }
+    }
+    grotto(0,9,17,9,8);
+    grotto(-13,7,24,7,8);
+    grotto(len,deep?6:5,line,7,6);
+    // Un couloir latéral rejoint une poche de cristaux.
+    for(let i=0;i<=13;i++){
+      const v=17+floor(i*.56),y=9-floor(i/6);
+      for(let a=-1;a<=1;a++)passage(-i,y,v+a,4,rock())
+    }
+    for(let j=0;j<4;j++)block(-16,7+j,26,j>1?26:29);
+    for(let v=0;v<=line;v++){
+      const y=v<14?level-floor(v*(level-9)/14):9-clamp(floor((v-17)/3),0,3);
+      for(let u=-2;u<=2;u++){
+        if(abs(u)===2&&v>3)continue;
+        const h=abs(u)===2?3:4;
+        passage(u,y,v,h,abs(u)<2&&v%3===0?20:rock());
+        if(v>0&&v<7)for(let j=h;j<=h+1;j++)block(u,y+j,v,rock());
+      }
+      if(v%4===0&&v>=12)site(1,y,v,'cave')
+    }
+    block(-2,10,14,26);block(-2,9,14,26);
+    block(2,9,20,29);block(2,10,20,42);
+    for(let u=-2;u<=2;u++)block(u,level+3,0,u===0?42:14);
+    for(const s of [-1,1]){
+      block(2*s,level+2,0,5);
+      block(2*s,level+1,0,14)
+    }
+    // Boisements à intervalles réguliers. La voie traverse une faille
+    // sur un tablier de noyer. Le passage latéral reste praticable à pied.
+    const bridge=floor(len*.6);
+    for(let a=-5;a<=5;a++)for(let b=-8;b<=8;b++){
+      const u=bridge+a,v=line+b,d=hypot(a/5,b/8);
+      if(d+rand()*.12>1)continue;
+      const y=2+floor(2*d+rand());
+      const roof=min(geology(u,v)-2,10+floor((1-d)*3));
+      passage(u,y,v,roof-y+1,rand()<.21?26:rock());
+      if(abs(b)>3&&a%2===0&&b%2===0)site(u,y,v,'cave')
+    }
+    function gallery(u,v,along,frame,lamp){
+      for(let a=-2;a<=2;a++){
+        const i=along?u+a:u,j=along?v:v+a;
+        const deck=!along&&abs(i-bridge)<=4;
+        passage(i,6,j,4,deck?(abs(a)===2?14:8):a===0||rand()<.3?11:rock());
+        if(frame){
+          if(abs(a)===2)for(let y=6;y<9;y++)block(i,y,j,y===6?11:5);
+          block(i,9,j,lamp&&a===0?42:14)
+        }else if(deck&&abs(a)===2)block(i,6,j,14);
+      }
+    }
+    for(let v=25;v<=line-3;v++)gallery(0,v,true,v===25,v===25);
+    for(let u=-2;u<=len+2;u++){
+      const frame=u>=3&&(u-3)%5===0;
+      gallery(u,line,false,frame,u===3||abs(u-bridge)<=2);
+      if(u>0&&u%3===0)site(u,6,line+1,'mine')
+    }
+    const spur=9;
+    for(let j=3;j<=14;j++)gallery(spur,line+j,true,j===4||j===11,j===11);
+    for(let j=1;j<=12;j++)place(spur,6,line+j,RAIL);
+    place(spur,6,line,TURNOUT+sides.indexOf(-sign));
+    place(spur,6,line-1,LEVER);
+    for(let v=26;v<line;v++)place(0,6,v,RAIL);
+    for(let u=0;u<=len;u++)if(u!==spur)place(u,6,line,RAIL);
+    const cargo={[COAL]:4+floor(rand()*6),[RAIL]:8,[TORCH]:6,[IRON_INGOT]:3};
+    if(w.abyss){
+      cargo[MINE_SEAL]=1;
+      // Une niche bleue au bout de la galerie latérale.
+      for(let u=-15;u<=-12;u++)for(let v=22;v<=25;v++)
+        passage(u,7,v,3,abs(u)===15?32:29);
+      block(-15,8,24,32);
+      loot(-14,7,24,{[CAVE_GEM]:1,[TORCH]:6,109:2,102:3})
+    }
+    if(first){
+      const car=(id,k,dir,cargo)=>({id,k,t:.5,dir,fuel:0,cargo});
+      w.trains.push(newTrain([car(CART,key(0,6,27),-N)]),
+        newTrain([car(CARGO,key(spur,6,line+9),-N,cargo)]))
+    }
+    for(let a=-1;a<=1;a++){
+      block(spur+a,6,line+13,14);
+      block(len+1,6,line+a,14)
+    }
+    block(-2,6,line,BENCH);
+    block(-2,6,line+1,8);
+    block(-2,7,line+1,14);
+    place(len-3,6,line-2,KILN);
+    block(len-2,6,line-2,8);
+    if(!deep&&!w.abyss)return;
+    // Un dallage sombre conduit au dernier escalier, derrière le quai.
+    for(let i=2;i<12;i++){
+      const y=6-clamp(floor((i-1)/2),0,4);
+      for(let a=-2;a<=2;a++){
+        if(abs(a)===2){
+          for(let j=-1;j<4;j++)block(len+a,y+j,line+i,j===0?21:rand()<.28?29:11)
+        }else{
+          passage(len+a,y,line+i,4,a===0?42:21);
+          block(len+a,y+4,line+i,21)
+        }
+      }
+    }
+    for(const a of [-2,2]){
+      block(len+a,7,line+2,32);block(len+a,8,line+2,42)
+    }
+    if(w.abyss)return;
+    const shift=fn=>(u,y,v,...args)=>fn(len+u,y,line+12+v,...args);
+    buildDeepVault(shift(block),shift((u,y,v)=>site(u,y,v,'dungeon')),shift(loot),rand)
+  }
+  district(w.plain?48:19,13,1,true);
+  // Choisir une pente douce pour le second accès et éviter les lacs.
+  let best=Infinity,west,north;
+  for(let i=0;i<36;i++){
+    const x=-12-floor(rand()*32),z=-(w.plain?48:35)-floor(rand()*9);
+    const base=ground[column(x,z)];
+    let score=abs(base-16)*2+abs(base-ground[column(x,z+8)])*4;
+    for(let v=0;v<=34;v+=2)score+=max(0,14-ground[column(x,z-v)])**2;
+    if(score<best){west=x;north=z;best=score}
+  }
+  district(west,north,-1,false);
+  // Peupler aussi les anciennes veines naturelles à l'écart des deux mines.
+  for(let x=-119;x<=119;x+=5)for(let z=-119;z<=119;z+=5){
+    if(mineEntrances.some(p=>abs(x-p.x)<53&&abs(z-p.z+20)<38))continue;
+    for(let y=2;y<=10;y++){
+      const k=index(x,y,z);
+      if(cells[k]||cells[k+L]||!solid(cells[k-L])||y+2>=ground[column(x,z)])continue;
+      caveSites.push({x,y,z,kind:'gallery'});break
+    }
+  }
+}
+
+// Crypte de l’Œil. Le losange du dallage se répète au plafond et sur le retable.
+function buildDeepVault(block,site,loot,rand){
+  const stone=()=>rand()<.22?29:11;
+  for(let v=0;v<=15;v++)for(let u=-7;u<=7;u++){
+    const a=abs(u),ring=a+abs(v-7),rim=a===7||v===0||v===15;
+    let floorTile=stone();
+    if(ring<=4)floorTile=[39,42,32,21,42][ring];
+    else if(a<=1)floorTile=a===1?21:42;
+    block(u,1,v,floorTile);
+    block(u,6,v,ring===3?32:ring===4?42:21);
+    for(let y=2;y<=5;y++){
+      const entry=v===0&&a<=1&&y<5;
+      const wall=rim||a>=5&&v<=a-4||a>=5&&v>=19-a;
+      block(u,y,v,entry||!wall?0:y===5?21:stone())
+    }
+  }
+  block(0,5,0,42);
+  for(const s of [-1,1]){
+    // Deux arcs traversent la nef, avec un passage de chaque côté des piliers.
+    for(const v of [4,10]){
+      for(let y=2;y<=5;y++)block(4*s,y,v,y===2||y===5?42:21);
+      for(let a=0;a<=6;a++)if(a!==4)block(a*s,5,v,a===0?42:stone());
+      for(const a of [3,5])block(a*s,4,v,stone())
+    }
+    for(let v=5;v<=9;v++){
+      block(6*s,5,v,21);
+      block(7*s,3,v,v===7?42:32);
+      if(v!==7)block(6*s,2,v,29)
+    }
+    block(5*s,3,14,32);
+    for(let v=12;v<=14;v++)for(let a=1;a<=2;a++)block(a*s,2,v,a===2?21:11)
+  }
+  // Une marche sous le coffre. Le dessus reste libre pour l’ouvrir.
+  for(let v=12;v<=14;v++)block(0,2,v,42);
+  for(let u=-3;u<=3;u++)for(let y=2;y<=5;y++){
+    const d=abs(u)+abs(y-4)*2;
+    if(d<=3)block(u,y,15,d===0?39:d===1?38:d===2?32:42)
+  }
+  loot(0,3,13,{105:3+floor(rand()*4),108:2,[IRON_INGOT]:3+floor(rand()*4),[BALM]:2,[rand()<.5?132:135]:1});
+  // Deux postes de garde de chaque côté de la nef.
+  for(const u of [-5,5])site(u,2,7);
+  for(const u of [-2,2])site(u,2,6)
+}
+
+// Le relief historique est calculé dans ses 80 niveaux d'origine. Le socle
+// supplémentaire ne concerne que les mondes créés avec la grande descente.
+function deepenWorld(w,first){
+  const shift=STRATA*L;
+  H+=STRATA;SEA+=STRATA;
+  cells.copyWithin(shift,0,BASE_HEIGHT*L);
+  cells.fill(3,L,shift+L);
+  for(let i=0;i<L;i++){
+    peaks[i]+=STRATA;reliefGrid[i]+=STRATA;
+    if(wallHeights[i])wallHeights[i]+=STRATA
+  }
+  if(smoke)smoke[1]+=STRATA;
+  for(const p of caveSites)p.y+=STRATA;
+  for(const p of mineEntrances)p.y+=STRATA;
+  if(first){
+    for(const entry of w.blocks)entry[0]+=shift;
+    for(const tr of w.trains)for(const car of tr.cars)car.k+=shift;
+    w.pack.bins=Object.fromEntries(Object.entries(w.pack.bins).map(([k,items])=>[Number(k)+shift,items]))
+  }
+  seedStrata(w.seed);
+  const rand=random(w.seed^0x6138de);
+  for(const p of mineEntrances){
+    const X=u=>p.x+p.sign*(p.len+u),Z=v=>p.z-p.line-12-v;
+    const block=(u,y,v,id)=>put(X(u),y,Z(v),id);
+    const site=(u,y,v,kind)=>caveSites.push({x:X(u),y,z:Z(v),kind});
+    const fixture=(u,y,v,id)=>{
+      block(u,y,v,0);
+      const k=index(X(u),y,Z(v));
+      if(first)w.blocks.push([k,id]);
+      return k
+    };
+    const loot=(u,y,v,items)=>{
+      const k=fixture(u,y,v,CHEST);
+      if(first)w.pack.bins[k]=items
+    };
+    buildDescent(block,(u,y,v)=>site(u,y,v,'shaft'),loot,rand);
+    buildDeepVault((u,y,v,id)=>block(u,y,v+1,id),(u,y,v)=>site(u,y,v+1,'dungeon'),
+      (u,y,v,items)=>loot(u,y,v+1,{...items,[VAULT_EYE]:1}),rand);
+    // Les dalles sont reliées à du matériel démontable. Un chemin libre
+    // suit le côté opposé de la nef et le coffre reste hors du rayon du souffle.
+    fixture(-1,1,4,EXPLOSIVE);
+    fixture(-1,2,4,PLATE);
+    fixture(2,2,11,PLATE);
+    const trap=fixture(3,2,11,ARROW_TRAP+sides.indexOf(-p.sign));
+    if(first)stockTrap(w,trap,12);
+    // Les anciens repères alimentés sont remplacés par des mosaïques.
+    // Ne migrer qu'une paire intacte, et seulement à la première ouverture.
+    for(const [u,y,v,a,b,c,d] of [[-1,58,0,-2,58,0,p.sign],[1,2,-1,1,1,-1,-N],[-p.len+5,62,-11,-p.len+5,62,-10,-p.sign]]){
+      fixture(u,y,v,detectorFacing(d));
+      block(a,b,c,42);
+      if(!first&&!w.darkCaves){
+        const sensor=index(X(u),y,Z(v)),lamp=index(X(a),b,Z(c));
+        if(w.blocks.some(([k,id])=>k===sensor&&isDetector(id)))
+          w.blocks=w.blocks.filter(([k,id])=>k!==lamp||id!==RED_LAMP)
+      }
+    }
+    // Dans les nouvelles cryptes, le fil longe les quatre cases surveillées
+    // à l’entrée. Le tireur fait face au détecteur, le couloir central reste libre.
+    if(first){
+      for(let v=0;v<4;v++)fixture(1,2,v,REDSTONE);
+      stockTrap(w,fixture(1,2,4,ARROW_TRAP+sides.indexOf(N)),12)
+    }
+  }
+  w.darkCaves=true
+}
+
+// Profondeur mesurée depuis le sol naturel de chaque colonne, même après
+// construction. Pour chaque minerai, indiquer son seuil et ses filons.
+const seams=[
+  [COAL_ORE,6,14,5000,8,'Houillère'],[25,15,26,3850,8,'Roche cuivrée'],
+  [IRON_ORE,27,39,3300,7,'Roche ferrugineuse'],[RED_ORE,40,51,2600,6,'Failles rouges'],
+  [26,52,61,1950,5,'Abysses'],[OBSIDIAN,62,Infinity,900,5,'Abysses']
+];
+function seedStrata(seed){
+  const roll=random(seed^0x491aa2);
+  // Retirer les anciens filons sans décaler le tirage du relief et de la faune.
+  for(let k=(STRATA+1)*L;k<cells.length;k++){
+    const b=cells[k];
+    if(b===25||b===26||b===COAL_ORE||b===IRON_ORE||b===RED_ORE)cells[k]=3
+  }
+  // Ramifications naturelles à différentes profondeurs dans la nouvelle roche.
+  for(let i=0;i<105;i++){
+    let x=roll()*206-103,z=roll()*206-103,y=7+roll()*45,a=2*PI*roll();
+    for(let n=0;n<48;n++){
+      x+=cos(a);z+=sin(a);a+=.72*(roll()-.5);y=clamp(y+roll()-.5,5,54);
+      if(abs(x)>123||abs(z)>123)break;
+      const r=2.2+sin(n*.19+i)*.67;
+      for(let u=floor(x-r);u<=x+r;u++)for(let v=floor(z-r);v<=z+r;v++)
+        for(let j=floor(y-r);j<=y+r;j++)if((x-u)**2+(z-v)**2+(y-j)**2<r*r)cells[index(u,j,v)]=0
+      if(n%9===4&&!mineEntrances.some(p=>abs(x-p.x-p.sign*p.len)<21&&abs(z-p.z+p.line+12)<21)){
+        let j=floor(y);
+        while(j>1&&!get(floor(x),j-1,floor(z)))j--;
+        caveSites.push({x:floor(x),y:j,z:floor(z),kind:'gallery'})
+      }
+    }
+  }
+  // Un filon peut suivre une pente mais ne franchit pas sa limite de profondeur.
+  for(const [id,lo,hi,count,size] of seams){
+    for(let i=0;i<count;i++){
+      let x=floor(roll()*N)-B,z=floor(roll()*N)-B;
+      const top=reliefGrid[column(x,z)];
+      if(top<=lo)continue;
+      let y=top-lo-floor(roll()*(min(hi,top-1)-lo+1));
+      for(let t=0;t<size;t++){
+        if(!inside(x,y,z)||y<1)break;
+        const d=reliefGrid[column(x,z)]-y,k=index(x,y,z);
+        if(d>=lo&&d<=hi&&cells[k]===3)cells[k]=id;
+        const axis=floor(roll()*3),step=roll()<.5?-1:1;
+        if(!axis)x+=step;else if(axis===1)y+=step;else z+=step
+      }
+    }
+  }
+}
+
+// Le puits aux quatre paliers. Chaque volée perd quatorze blocs.
+// Le dernier couloir longe le mur extérieur de la crypte, sans entamer sa voûte.
+function buildDescent(block,site,loot,rand){
+  const stone=()=>rand()<.14?29:11;
+  const set=(u,y,v,id)=>{
+    if(y<1||v>=1&&u<=7&&y<=6||v<0&&abs(u)<=2&&y>=57)return;
+    block(u,y,v,id)
+  };
+  // Parement, corniches et voûte. Les bandes de cuivre rythment la descente.
+  for(let u=-2;u<=18;u++)for(let v=-1;v<=18;v++)for(let y=7;y<=62;y++){
+    const wall=u===-2||u===18||v===-1||v===18;
+    const d=abs(u-8)+abs(v-8),ring=(y-2)%14;
+    const rim=wall?(ring===0?(y>53?40:38):ring===1||ring===13?21:stone()):0;
+    set(u,y,v,y===7||y===62?d===5?42:d===4?32:21:rim)
+  }
+  // Quatre diamants suspendus sur le même axe, visibles entre les garde-corps.
+  for(let y=12;y<=61;y++)set(8,y,8,21);
+  for(const h of [15,29,43,57]){
+    for(let d=-3;d<=3;d++){
+      const r=3-abs(d);
+      for(let i=-r;i<=r;i++){
+        const a=r-abs(i);
+        for(const s of [-1,1])set(8+i,h+d,8+s*a,d===0&&(!a||!i)?42:r===0?(h<24?39:42):a&&i?32:38)
+      }
+    }
+  }
+  for(let j=0;j<4;j++){
+    // t suit la volée, a pointe vers le vide. Le dernier virage est décalé
+    // d'une case pour laisser la largeur de trois blocs devant la crypte.
+    const U=(t,a)=>j===0?a:j===1?t:j===2?16-a:16-t;
+    const V=(t,a)=>j===0?t:j===1?16-a:j===2?16-t:a-1;
+    const at=(t,a,y,id)=>set(U(t,a),y,V(t,a),id);
+    for(let t=j===0?0:-1;t<=17;t++){
+      const y=58-14*j-clamp(t-1,0,14);
+      for(let a=-1;a<=1;a++){
+        at(t,a,y-2,21);
+        at(t,a,y-1,a===0?42:t%4===0?32:stone());
+        for(let h=0;h<4;h++)at(t,a,y+h,0);
+        if(j===3)at(t,a,y+4,21)
+      }
+      if(t<0||t>16)continue;
+      // Piliers extérieurs et appliques. La mi-volée reste dans l'ombre.
+      for(let h=-1;h<=3;h++){
+        const lamp=(t===2||t===14)&&h===1;
+        at(t,-2,y+h,lamp?32:t%4===2?h===1?42:21:stone())
+      }
+      if(t===8)site(U(t,-1),y,V(t,-1));
+      if(t<(j===0?0:2)||t>(j===2?15:14))continue;
+      // Un rang transparent empêche la montée automatique sur le parapet.
+      at(t,2,y-2,21);at(t,2,y-1,21);
+      at(t,2,y,t%4===2?42:32);
+      at(t,2,y+1,t%4===2?(y>53?40:38):27)
+    }
+  }
+  // Niche des mineurs à mi-chemin, derrière la corniche de cuivre.
+  for(const v of [14,18])for(let h=29;h<=33;h++)set(19,h,v,21);
+  for(let v=15;v<=17;v++)for(let u=18;u<=19;u++){
+    set(u,29,v,42);
+    for(let h=0;h<3;h++)set(u,30+h,v,0);
+    set(u,33,v,21);set(20,30,v,11);set(20,31,v,v===16?42:38);set(20,32,v,21)
+  }
+  loot(19,30,16,{[IRON_INGOT]:2+floor(rand()*3),[TORCH]:8,109:2,[ROAST]:3})
+}
+
+function generate(seed,plain=false,multi=false,savedAnimals=[],depthWorld=null){
+  H=BASE_HEIGHT;SEA=12;
   const rand=random(seed), lut=Float32Array.from({length:65536},()=>rand()*2-1);
   function n(x,z,s=1){
     x/=s;z/=s;const i=floor(x),j=floor(z),u=smooth(0,1,x-i),v=smooth(0,1,z-j);
@@ -973,6 +1420,8 @@ function generate(seed,plain=false,multi=false,savedAnimals=[]){
     for(let i=y+1;i<=SEA;i++)cells[c+i*L]=7;
     peaks[c]=max(y,SEA);
   }
+  caveSites.length=mineEntrances.length=0;
+  if(!multi)reliefGrid.set(peaks);
   // Galeries naturelles, sous la couche de terre.
   for(let i=0;i<80;i++){
     let x=rand()*225-112,z=rand()*225-112,ang=rand()*PI*2,y=5+rand()*5;
@@ -1066,6 +1515,11 @@ function generate(seed,plain=false,multi=false,savedAnimals=[]){
     }
   }
   for(let [x,z] of [[12,15],[9,18],[17,19]])put(x,surface(x,z)+1,z,0);
+  if(depthWorld){
+    const first=depthWorld.trains===undefined;
+    hollowValleys(depthWorld,reliefGrid);
+    if(depthWorld.abyss)deepenWorld(depthWorld,first)
+  }
   baseline=cells.slice();
   fauna=makeFauna(get,surface,rand,multi,seed,savedAnimals)
 }
@@ -1074,6 +1528,9 @@ function generate(seed,plain=false,multi=false,savedAnimals=[]){
    l'air et les plantes. Leur niveau est la distance à la source ou à la chute. */
 const flow=new Uint8Array(cells.length), streams=new Set(), pending=new Set(), delayed=new Set();
 const sides=[1,-1,N,-N], routes=new Map(), fluidChunks=new Map();
+const compass=[-N,1,N,-1],sideNames=['Est','Ouest','Sud','Nord'];
+const detectorDir=b=>sides[detectorIds.indexOf(b)];
+const detectorFacing=d=>detectorIds[sides.indexOf(d)];
 let waterTime=0,lavaPhase=0,lightDirty=false;
 const limitOf=id=>id===WATER?7:3;
 const underlying=k=>editMap.get(k)??baseline[k];
@@ -1147,6 +1604,8 @@ function resetFluids(saved=[],fires=[]){
   }
 }
 function setPermanent(k,id){
+  // Une paroi ajoutée ou percée peut changer la portée d'une lampe voisine.
+  if(opaque(cells[k])!==opaque(id)&&(k>>16)<=reliefGrid[k&65535]&&glow[k])lightDirty=true;
   // Rendre aussi le chargement si le rail disparaît juste avant une sauvegarde.
   if(isRail(cells[k])&&!isRail(id)){
     for(const tr of trains){
@@ -1154,7 +1613,7 @@ function setPermanent(k,id){
       if(car){dismantleWagon(tr,car);break}
     }
   }
-  if(cells[k]!==id&&(cells[k]===CHEST||cells[k]===KILN))releaseStation(k);
+  if(cells[k]!==id&&(cells[k]===CHEST||cells[k]===KILN||isArrowTrap(cells[k])))releaseStation(k);
   grassDistance.delete(k);
   if(burning.delete(k))markFluid(k,true,true);
   flow[k]=0;streams.delete(k);
@@ -1333,12 +1792,8 @@ function detonate(k,last){
 }
 function fuseAlert(){
   const el=$('#fuseAlert');
-  let seconds=Infinity,duration=fuseTime*.2,label='Explosif';
-  for(const [k,age] of burning){
-    if(cells[k]!==EXPLOSIVE)continue;
-    const d=hypot((k&255)-B+.5-avatar.x,(k>>16)+.5-avatar.y,(k>>8&255)-B+.5-avatar.z);
-    if(d<=14)seconds=min(seconds,(fuseTime-age)*.2)
-  }
+  // Seul le monstre explosif possède un indicateur à l'écran.
+  let seconds=Infinity,duration,label;
   for(const m of monsters){
     if(m.kind!==5||!m.wind)continue;
     const b=breeds[m.kind],left=(1-m.fuse)*b.delay;
@@ -1456,11 +1911,13 @@ function phaseFluids(lavaDue){
     markFluid(k,solid(id)||plant(id)||plant(old),(id===LAVA)!==(old===LAVA))
   }
 }
-function stepFluids(dt){
+function stepFluids(dt,flush=true){
   waterTime+=dt;
   while(waterTime>=.2){
     waterTime-=.2;lavaPhase=(lavaPhase+1)%3;phaseFluids(!lavaPhase);phaseFire()
   }
+  if(!flush)return;
+  fuseSound.update();
   if(lightDirty){lights();lightDirty=false}
   for(const [key,full] of fluidChunks)meshChunk(key&15,key>>4,!full);
   fluidChunks.clear()
@@ -1482,9 +1939,13 @@ tones.push(0xa56638,0xc58b50,0x634238,0xd99054,0x7d4833,0x895639,0x55b586,0x43d4
 while(tones.length<=RED_TORCH)tones.push(0xb33442);
 tones[RED_ORE]=0x9d5262;tones[RED_LAMP]=0x855840;tones[LAMP_LIT]=0xffbc47;
 tones[IRON_ORE]=0xdab7a0;
+// Deux textures internes dans les couches libres de l’atlas.
+const TRAP_FACE=98,TRAP_SHELL=99;
+tones[TRAP_FACE]=tones[TRAP_SHELL]=0x646079;
 const topTile=b=>b===PISTON?PISTON_FACE:b===STICKY?STICKY_FACE:b===5?31:b===BENCH?45:b===KILN?46:b===CHEST?47:b===CACTUS?CACTUS_TOP:b===FROSTPINE?FROST_TOP:b===EXPLOSIVE?FUSE_TOP:b;
 const sideTile=b=>b===1?30:b===DRYGRASS?SAVANNA_SIDE:b;
 function faceTile(b,f){
+  if(isArrowTrap(b))return f===[4,5,2,3][b-ARROW_TRAP]?TRAP_FACE:TRAP_SHELL;
   if(isPiston(b)){
     const dir=pistonDir(b),base=pistonItem(b);
     if(f===dir)return b>=PISTON_OPEN?PISTON_BACK:topTile(base);
@@ -1517,7 +1978,111 @@ function craftIcon(id){
     '155075 167c98 19b5be 4de6dc a0fff3 f5fff8',
     '1c1334 33214b 563678 8756b9 cf8bf0 fbbfff'
   ],wood='582a23 874325 b9662d d8903d f8bf5e ffe0a2',gold='713922 a25824 d98a2b ffc555 f9ec91 fffbcd';
-  if(id>=120&&id<=135){
+  if(isDetector(id)){
+    paint(1,1,gold+' 173b65 1469a2 19b5dc 77faff f4ffff 3a3047 655c7b a4a2bc f04447',[
+      '.....eeeaadde',
+      '....eddaaadddd',
+      '...edd9aaaa9ddd',
+      '..3cddd9aa9ddcc3',
+      '.55c4555554432c44',
+      '.34c5cccccccc3c32',
+      '.23c5c7abb9973c21',
+      '.c1c4c9baaa873c1c',
+      '.42c4c9aaa8873c32',
+      '.32c4c798887c2c21',
+      '.22c3cccccccc2c11',
+      '.edc2333333221ccd',
+      'edc4cc111111cc3cdd',
+      'dffcc22222222ccffc',
+      'cdddccee55eeccdddc',
+      '..cdddcffffcdddc',
+      '....ccddddddcc',
+      '......cccccc'
+    ].join('/'))
+  }else if(id===CAVE_GEM){
+    paint(1,1,gold+' 272666 2945a9 217be2 29c7ff 9ef8ff ffffff 443959 706683 aca6b2',[
+      '.........b',
+      '........bca',
+      '.......bcba9...5',
+      '.......cab998.565',
+      '..b....ba9887..5',
+      '..cba..ba9887',
+      '..ba9a7ba9887.bbb',
+      '..ab998ba9887bca9',
+      '...ba98aa988baa98',
+      '..f4a987a98ba9987',
+      '.fe35887a87998743e',
+      'feef457789887356ed',
+      'efee3544777354fee1',
+      'deedd345654433eddd',
+      '.de2fdde3edeeddd2',
+      '..d34eddded2d3dd',
+      '....dddd212ddd',
+      '.......1111'
+    ].join('/'))
+  }else if(id===MINE_SEAL){
+    paint(2,2,'54202b 98392a c95d32 f9964a ffc875 fff5bf 682831 823029',[
+      '.....655544',
+      '...6544333443',
+      '..653211111344',
+      '.65317888881243',
+      '.53178888888142',
+      '6427888888888132',
+      '5318888888887132',
+      '4318888888877131',
+      '5218888888777131',
+      '4218888887777141',
+      '3217888877771241',
+      '.32177777771241',
+      '.33217777712431',
+      '..232111112431',
+      '...2234443321',
+      '.....211111'
+    ].join('/'));
+    for(let i=0;i<8;i++)paint(5+i,13-i,gold,'54/3x');
+    paint(6,5,gold,'65554/.x43554/...x3354/....xx354/......x34/.......x3/........2');
+    paint(11,6,gold,'62/54x')
+  }else if(id===VAULT_EYE){
+    paint(1,2,gold+' 491358 891669 d82b94 ff65cf ffa6e8 fff8f7 383055 706da0 cac7ef',[
+      '........54',
+      '....4..5643..4',
+      '....32.4332.32',
+      '.....56554443',
+      '..46542x77x23453',
+      '..541x7baa97x142',
+      '.64xedbca989dex43',
+      '541ef7ba77997fex32',
+      '32xef7a977897fex41',
+      '.42xed998898dex31',
+      '..341x798887x132',
+      '..24331x77x12342',
+      '.....23344332',
+      '....32.2541.32',
+      '....2..1431..2',
+      '........21'
+    ].join('/'))
+  }else if(id===BEACON_RELIC){
+    paint(1,1,gold+' 164886 2da8ff 90fcff 672372 eb35bc ffcaff 126854 0fd091 aeef9c',[
+      '.......6543',
+      '......54..42',
+      '......42..31',
+      '...5...5543...5',
+      '..543.543243.543',
+      '...255216512432',
+      '45..4316544132..54',
+      '554343125431334432',
+      '.3456531223545432',
+      '..52x921112fdx41',
+      '.54x987x44xfedx42',
+      '.32x877x31xeddx31',
+      '..432x2455431x32',
+      '...23443cc23432',
+      '.....32cbba12',
+      '......3abba2',
+      '.......3aa2',
+      '........32'
+    ].join('/'))
+  }else if(id>=120&&id<=135){
     const mat=(id-120)>>2,k=id%4,pal=metals[mat];
     // Poignée en bois, pommeau, ligature et douille de l'outil.
     const n=k===3?5:12;
@@ -2259,6 +2824,26 @@ function makeTile(id){
   r(0,0,16,16,t);noise(t,100,21);
   if(id>=BENCH&&id<COAL_ORE)craftTexture(id,r,noise,rand);
   switch(id){
+    case TRAP_FACE:case TRAP_SHELL:{
+      const ink=0x251c30,brass=0xc67637;
+      for(const i of [0,14]){
+        r(i,0,2,16,ink);r(0,i,16,2,ink);
+        r(i,0,1,16,0x948697);r(0,i,16,1,0x948697)
+      }
+      for(const a of [1,12])for(const b of [1,12]){
+        r(a,b,3,3,ink);r(a,b,2,2,brass);r(a,b,1,1,0xffdb82)
+      }
+      if(id===TRAP_FACE){
+        r(4,2,8,12,ink);r(2,4,12,8,ink);
+        r(5,3,6,10,brass);r(3,5,10,6,brass);
+        r(4,5,8,5,0xffcf72);r(5,4,6,7,0x521e2b);r(4,5,8,5,0x521e2b);
+        r(5,5,6,5,0x140e20);r(7,6,2,2,0xff4737);r(7,6,1,1,0xffe6ae)
+      }else{
+        for(const y of [5,8,11]){r(4,y,8,2,0x938398);r(4,y,8,1,ink)}
+        r(6,7,4,3,ink);r(7,7,2,2,0xd73136);r(7,7,1,1,0xff8b46)
+      }
+      break
+    }
     case PISTON:case STICKY:{
       // Le chevron pointe vers le plateau, en haut de la texture.
       const glue=id===STICKY;
@@ -2649,6 +3234,7 @@ function makeTile(id){
 const tiles=tones.map((_,i)=>makeTile(i));
 function blockIcon(id){
   if(!id)return canvas(16);
+  if(isDetector(id))return craftIcon(id);
   if(isRail(id)||isCart(id))return railIcon(id);
   if(isWallTorch(id))id=TORCH;
   if(isLadder(id))return ladderIcon();
@@ -2661,9 +3247,9 @@ function blockIcon(id){
       ctx.setTransform(...matrix);ctx.drawImage(tiles[t],0,0,16,16);
       if(shade){ctx.fillStyle='rgba(25,15,32,'+shade+')';ctx.fillRect(0,0,16,16)}
     }
-    face([1.75,.8125,-1.75,.8125,32,3],topTile(id),0);
-    face([1.75,.8125,0,2,4,16],sideTile(id),.10);
-    face([1.75,-.8125,0,2,32,29],sideTile(id),.32)
+    face([1.75,.8125,-1.75,.8125,32,3],isArrowTrap(id)?TRAP_SHELL:topTile(id),0);
+    face([1.75,.8125,0,2,4,16],isArrowTrap(id)?TRAP_FACE:sideTile(id),.10);
+    face([1.75,-.8125,0,2,32,29],isArrowTrap(id)?TRAP_SHELL:sideTile(id),.32)
   }
   return c
 }
@@ -3256,9 +3842,9 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
       if(!home)continue;
       const x=c%N-B,z=floor(c/N)-B;
       if(abs(x)>B-3||abs(z)>B-3)continue;
-      if(sp.kind==='fish'&&reliefGrid[c]<8)continue;
+      if(sp.kind==='fish'&&reliefGrid[c]<SEA-4)continue;
       if(sp.kind==='frog'&&!poolEdge(c))continue;
-      if(sp.kind==='ibex'&&reliefGrid[c]<19)continue;
+      if(sp.kind==='ibex'&&reliefGrid[c]<SEA+7)continue;
       const y=footing({home,species:sp},x,z);
       if(y===undefined)continue;
       // Une case accessible de chaque côté du corps pour éviter les troncs
@@ -3578,16 +4164,17 @@ function program(vertex,frag){
   return p
 }
 const lightCode=`
+uniform float lift;
 const vec3 sun=normalize(vec3(-.57,1.,.52));
 const vec3 east=normalize(cross(vec3(0,1,0),sun)),north=cross(sun,east);
 vec3 projectSun(vec3 p){
-  p.y-=22.;
+  p.y-=22.+lift;
   return vec3(dot(p,east)/183.,dot(p,north)/176.,-dot(p,sun)/195.);
 }`;
 const renderCode=`
 uniform vec3 eye,right,up,forward;
 uniform vec2 lens;
-uniform float time,day,range,wet;
+uniform float time,day,range,wet,depths,nightSight;
 uniform vec3 climate;
 uniform vec4 torchPoint;
 vec4 project(vec3 position){
@@ -3662,6 +4249,8 @@ void main(){
 }`,lightCode+renderCode+`
 uniform highp sampler2DArray atlas;
 uniform highp sampler2DShadow shadows;
+uniform highp sampler2D roofMap;
+uniform highp sampler3D lightMap;
 in vec3 world;
 in vec4 props;
 in vec4 tint;
@@ -3721,17 +4310,30 @@ void main(){
   visibility*=smoothstep(.02,.49,lit);
   vec3 ambient=vec3(.585,.655,.805)*(.765+.235*lit);
   vec3 direct=vec3(.527,.432,.252)*lit*visibility;
+  // Lire le côté visible de la surface. La hauteur du plafond permet aussi
+  // de plonger dans le noir une galerie creusée à flanc de montagne.
+  vec3 air=world-ray*.006;
+  vec2 uvRoof=(air.xz+128.)/256.;
+  float cave=depths*step(air.y,texture(roofMap,uvRoof).r*255.);
+  float placed=0.;
+  if(cave>0.)placed=texture(lightMap,vec3(uvRoof,air.y/float(textureSize(lightMap,0).z))).r;
+  float carried=torchPoint.w*(1.-smoothstep(.65,7.8,distance(world,torchPoint.xyz)));
+  float daylight=day*(1.-cave);
   vec3 l=mix(vec3(.175,.228,.4)*(.6+lit*.36),ambient+direct,day);
-  l+=vec3(.99,.53,.17)*tint.a*(1.-.85*day);
-  if(torchPoint.w>0.){
-    float falloff=1.-smoothstep(.65,7.8,distance(world,torchPoint.xyz));
-    l+=vec3(1.,.72,.35)*falloff*(1.-day*.92)*(.94+.05*sin(11.*time));
-  }
+  l+=vec3(.99,.53,.17)*tint.a*(1.-.85*daylight);
+  l+=vec3(1.,.72,.35)*carried*(1.-daylight*.92)*(.94+.05*sin(11.*time));
   if(tile==-6){
     vec3 moonlight=vec3(.52,.61,.8)*(.65+.53*lit);
     l=mix(mix(moonlight,ambient+direct,day),vec3(1.13),tint.a);
   }
-  if(tile==10||tile==19||tile==26||tile==43||tile==${LAMP_LIT})l=max(l,vec3(1.055,1.005,.84));
+  if(cave>0.){
+    // Même extinction pour le décor, les rails, les pièges et les créatures.
+    // La vision nocturne modifie l'image, pas les règles d'apparition.
+    vec3 lamp=vec3(1.36,.96,.59)*placed;
+    vec3 held=vec3(1.17,.88,.57)*carried*(.97+.035*sin(11.*time));
+    l=max(vec3(.76,.92,1.05)*nightSight,lamp+held*(1.-.62*placed))*(.8+.28*lit);
+  }
+  if(((tile==10||tile==26)&&cave==0.)||tile==19||tile==43||tile==${LAMP_LIT})l=max(l,vec3(1.055,1.005,.84));
   if(tile==${TORCH})l=props.y<.4375?vec3(1.14,1.05+.12*sin(time*12.+world.x),1.):max(l,vec3(.94,.78,.62));
   if((tile==37||tile==46)&&pixel.r>pixel.b*1.65&&pixel.r>.38){
     if(tint.r<.5)color=vec3(.18,.15,.18)*(.42+.75*pixel.r);
@@ -3763,10 +4365,10 @@ void main(){
       vec3 blue=mix(vec3(.034,.65,.79),vec3(.065,.48,.78),fres);
       blue=mix(blue,vec3(.115,.47,.379),props.w);
       color=mix(blue,sky,.23*fres)*l*(.94+.026*rip);
-      color+=smoothstep(1.77,1.99,rip)*vec3(.49,.65,.59)*day;
+      color+=smoothstep(1.77,1.99,rip)*vec3(.49,.65,.59)*daylight;
       float streak=noise(grid);
-      color+=day*vec3(.44,.48,.4)*smoothstep(.88,.995,streak)*min(length(motion),1.);
-      if(side&&tint.b>1.)color+=vec3(.09,.16,.17)*(.5+day*.5)*noise(vec2(grid.x,1.));
+      color+=daylight*vec3(.44,.48,.4)*smoothstep(.88,.995,streak)*min(length(motion),1.);
+      if(side&&tint.b>1.)color+=vec3(.09,.16,.17)*(.5+day*.5)*(1.-cave)*noise(vec2(grid.x,1.));
       alpha=.65+.26*fres;
     }else{
       vec2 p=uv-motion*time*.26;
@@ -3784,12 +4386,14 @@ void main(){
   vec3 mist=mix(sky,vec3(.4,.718,.919)*day+vec3(.057,.11,.21)*(1.-day),.48*(1.-smoothstep(range*.6,range,dist)));
   mist=mix(mist,vec3(.61,.79,.73)*(.13+.87*day),climate.z*.8);
   mist=mix(mist,vec3(.99,.78,.55)*(.17+.83*day),climate.y*.56);
+  mist=mix(mist,vec3(.08,.095,.17)*nightSight,cave);
+  fog=max(fog,cave*(.85-.62*nightSight)*smoothstep(7.,38.,dist));
   color=mix(color,mist,fog);
   if(wet>1.5)color=mix(color*vec3(1.,.59,.26),vec3(.88,.183,.017),1.-.68*exp(-dist*.6));
   else if(wet>.5){
     float closeFish=tile==-7?1.-smoothstep(2.,9.,dist):0.;
     vec3 tintUnderwater=mix(vec3(.55,1.,1.),vec3(.95+.39*smoothstep(.15,.55,tint.r-tint.b),.99,1.),closeFish);
-    color=mix(color*tintUnderwater,vec3(.02,.38,.54),1.-(.76+.22*closeFish)*exp(-dist*.082));
+    color=mix(color*tintUnderwater,vec3(.02,.38,.54)*mix(1.,max(max(placed,carried),nightSight),cave),1.-(.76+.22*closeFish)*exp(-dist*.082));
   }
   outColor=vec4(color,alpha);
 }`);
@@ -3813,6 +4417,21 @@ gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);gl.bindFramebuffer(gl.FRAMEBUFF
 gl.useProgram(worldProgram);
 gl.uniform1i(gl.getUniformLocation(worldProgram,'atlas'),0);
 gl.uniform1i(gl.getUniformLocation(worldProgram,'shadows'),1);
+const roofHeights=new Uint8Array(L),roofMap=gl.createTexture(),lightMap=gl.createTexture();
+let roofDirty=true;
+gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofMap);
+gl.texStorage2D(gl.TEXTURE_2D,1,gl.R8,N,N);
+gl.uniform1i(gl.getUniformLocation(worldProgram,'roofMap'),2);
+gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_3D,lightMap);
+gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8,N,N,cells.length/L);
+gl.uniform1i(gl.getUniformLocation(worldProgram,'lightMap'),3);
+for(const [unit,target,filter] of [[gl.TEXTURE2,gl.TEXTURE_2D,gl.NEAREST],[gl.TEXTURE3,gl.TEXTURE_3D,gl.LINEAR]]){
+  gl.activeTexture(unit);
+  for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])texParam(target,p,filter);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])texParam(target,p,gl.CLAMP_TO_EDGE)
+}
+texParam(gl.TEXTURE_3D,gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE);
+gl.activeTexture(gl.TEXTURE0);
 gl.frontFace(gl.CW);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
 const indices=gl.createBuffer();
 let indexCapacity=0;
@@ -3876,7 +4495,20 @@ function lights(){
     const x=(i&255)-B,z=(i>>8&255)-B,y=i>>16;
     for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++)for(let d=-r;d<=r;d++){
       if(!inside(x+a,y+b,z+d))continue;
-      let k=index(x+a,y+b,z+d);glow[k]=max(glow[k],255-falloff*sqrt(a*a+b*b+d*d))
+      const k=index(x+a,y+b,z+d),level=255-falloff*sqrt(a*a+b*b+d*d);
+      if(level<=glow[k])continue;
+      // Ne pas éclairer le sous-sol à travers le plancher du chalet, ni
+      // traverser la roche entre deux salles. La première paroi reçoit le jour.
+      if(y+b<=reliefGrid[k&65535]){
+        const steps=2*max(abs(a),abs(b),abs(d));
+        let hidden=false;
+        for(let j=1;j<steps;j++){
+          const q=index(x+Math.round(a*j/steps),y+Math.round(b*j/steps),z+Math.round(d*j/steps));
+          if(q!==i&&q!==k&&opaque(cells[q])){hidden=true;break}
+        }
+        if(hidden)continue
+      }
+      glow[k]=level
     }
   }
   for(let i=cells.indexOf(19);i>=0;i=cells.indexOf(19,i+1))shine(i,6,40);
@@ -3887,7 +4519,10 @@ function lights(){
     shine(i,6,40);torchSites.push({x:(i&255)-B+x,y:(i>>16)+.68,z:(i>>8&255)-B+z})
   }
   for(const i of lavaCells)shine(i,4,56);
-  for(const i of burning.keys())shine(i,4,59)
+  for(const i of burning.keys())shine(i,4,59);
+  gl.activeTexture(gl.TEXTURE3);
+  gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,N,N,H,gl.RED,gl.UNSIGNED_BYTE,glow);
+  gl.activeTexture(gl.TEXTURE0)
 }
 function liquidLevel(k,id){
   if(cells[k+L]===id)return 1;
@@ -3978,7 +4613,8 @@ function circuitModel(tile,x,y,z,powered,part){
   const wall=isWall(tile),side=wall?wallDir(tile):0;
   const nx=abs(side)===1?side:0,nz=nx?0:side/N;
   tile=circuitType(tile);
-  const rep=tile>=REPEATER&&tile<REPEATER+16,dir=rep?(tile-REPEATER)%4:0;
+  const rep=tile>=REPEATER&&tile<REPEATER+16;
+  const dir=rep?(tile-REPEATER)%4:isDetector(tile)?compass.indexOf(detectorDir(tile)):0;
   const on=tile===LEVER_ON||tile!==LEVER&&powered;
   const iron=0x302a40,steel=0x5d5a77,rim=0x9693ad,copper=0xc56539,gold=0xfdb957;
   const ruby=on?0xff293a:0x9d1838,shine=on?0xffb771:0xe54659,glow=on?1:.13;
@@ -4017,6 +4653,30 @@ function circuitModel(tile,x,y,z,powered,part){
     p(0,2.15+h/2,0,6.4,h,5.4,ruby,glow);
     p(0,2.35+h,0,5.6,.4,4.6,shine,glow);
     p(0,2.62+h,0,3,.14,2,ruby,glow)
+  }else if(isDetector(tile)){
+    // Viseur en cuivre. La flèche gravée pointe du même côté que le cristal.
+    const lens=on?0x9bfeff:0x26c8fa;
+    p(0,.75,0,14,1.5,14,iron);
+    p(0,1.75,0,12,.5,12,steel);
+    for(const i of [-1,1]){
+      p(0,2.1,i*5.4,6,.45,1.1,ruby,glow);
+      p(i*5.4,2.1,0,1.1,.45,6,ruby,glow);
+      p(i*5.1,5,.5,1.6,6,4,copper);
+      p(i*5.1,8.25,.5,1.9,.7,4.3,gold,.12);
+      p(i*6,6,.5,.5,1.9,1.9,iron)
+    }
+    p(0,3,0,8,2,7,copper);
+    p(0,7.25,.3,9,7.5,9,iron);
+    p(0,7.25,4.9,7,5,.5,steel);
+    p(0,7.25,5.3,4,1.5,.4,ruby,glow);
+    p(0,7.25,-4.75,8,7.5,1.3,copper);
+    p(0,7.25,-5.55,7,6.6,.6,gold,.1);
+    p(0,7.25,-6,6,5.6,.5,iron);
+    p(0,7.25,-6.45,5,4.8,.7,0x1469a2);
+    p(0,7.25,-6.95,3.6,3.6,.5,lens,on?.94:.38);
+    p(1,8.25,-7.25,1.25,1.25,.2,0xecffff,.72);
+    p(0,11.14,2,1.55,.28,4,lens,.35);
+    for(let i=0;i<3;i++)p(0,11.14,-.6-i*1.12,6.6-2.4*i,.28,1.12,lens,.35)
   }else if(tile===PLATE){
     p(0,.32,0,15,.64,15,iron);
     const lift=on?.75:1.56;
@@ -4629,10 +5289,18 @@ function meshChunk(cx,cz,wetOnly=false){
   let x0=cx*NEAR-B,z0=cz*NEAR-B, hi=1;
   for(let z=z0;z<z0+NEAR;z++)for(let x=x0;x<x0+NEAR;x++){
     let top=min(H-1,max(surface(x,z)+1,wallHeights[column(x,z)]));
+    if(!wetOnly){
+      const c=column(x,z);
+      let roof=min(top,reliefGrid[c]);
+      while(roof>0&&!opaque(cells[c+roof*L]))roof--;
+      if(roofHeights[c]!==roof){roofHeights[c]=roof;roofDirty=true}
+    }
     hi=max(hi,top);
     for(let y=0;y<=top;y++){
       let tile=cells[index(x,y,z)];if(!tile||wetOnly&&!liquid(tile)&&tile!==ICE)continue;
       let loc=index(x,y,z), oc=glow[loc]/255;
+      if(tile===3&&x>-B&&z>-B&&x<B-1&&z<B-1&&cells[loc-1]===3&&cells[loc+1]===3&&
+        cells[loc-N]===3&&cells[loc+N]===3&&cells[loc-L]===3&&cells[loc+L]===3)continue;
       if(movingBlocks.size&&movingBlocks.has(loc))continue;
       if(isPanel(tile)){
         if(panelBase(tile)&&!doorMotions.has(loc))drawDoor(loc,tile,panelOpen(tile)?1:0,false);
@@ -4662,7 +5330,7 @@ function meshChunk(cx,cz,wetOnly=false){
         const material=tile===RED_LAMP&&redPower.has(loc)?LAMP_LIT:faceTile(tile,f);
         const variation=1+(((Math.imul(x,131)^Math.imul(z,751)^y*59)&15)-8)*(grassBlock(tile)||foliage(tile) ? .006 : .0028);
         let shade=variation;
-        if(f===0&&surface(x,z)>y+1&&y<14)shade*=.66;
+        if(f===0&&surface(x,z)>y+1&&y<SEA+2)shade*=.66;
         if(f>1&&yy+2<surface(xx,zz))shade*=.83;
         for(let {p,i,j,a,b} of points){
           let ao=0;
@@ -4993,7 +5661,7 @@ function landscape(t,dt,camera,day,weather){
   }
   for(const [x,y,z,w,h,d] of clouds){
     let a=(x+520+t*.66)%480-240;
-    if((a-camera.x)*sin(camera.yaw)-(z-camera.z)*cos(camera.yaw)>-16)box(a,y+max(0,camera.y-31),z,w,h,d,0xffffff,0,-2)
+    if((a-camera.x)*sin(camera.yaw)-(z-camera.z)*cos(camera.yaw)>-16)box(a,y+max(SEA-12,camera.y-31),z,w,h,d,0xffffff,0,-2)
   }
   if(smoke&&get(smoke[0],smoke[1]-1,smoke[2])===21)for(let k=0;k<8;k++){
     let f=(k+t*.98)%8,u=.88+f*.115;
@@ -5031,7 +5699,16 @@ function landscape(t,dt,camera,day,weather){
   if(hit&&!clean&&camera.external!==2){
     if(mining&&opaque(hit.b))drawCracks(hit,mining.progress);
     const {x,y,z}=hit;
-    const [cx,cy,cz,...size]=targetBounds(hit.b,index(hit.x,hit.y,hit.z));
+    const k=index(x,y,z),[cx,cy,cz,...size]=targetBounds(hit.b,k);
+    if(isDetector(hit.b)){
+      // Aperçu local au pointage, sans source de lumière dans les cavernes.
+      const {dx,dz,length}=detectorBeam(k),color=redPower.has(k)?0xff8353:0x47eaff;
+      for(let i=1;i<=length;i++){
+        const u=x+.5+i*dx,v=z+.5+i*dz;
+        box(u,y+.45,v,dx?.75:.035,.035,dz?.75:.035,color,0,-4,.8);
+        box(u,y+.45,v,.104,.104,.104,0xeaffff,0,-4,.95)
+      }
+    }
     for(let i=0;i<3;i++)for(let a of [-.501,.501])for(let b of [-.501,.501]){
       let m=[x+cx,y+cy,z+cz],s=[.013,.013,.013];
       m[(i+1)%3]+=a*size[(i+1)%3];m[(i+2)%3]+=b*size[(i+2)%3];
@@ -5045,6 +5722,7 @@ function landscape(t,dt,camera,day,weather){
 // Le même maillage sert au portrait et à la vue extérieure. Les sept groupes
 // pivotent indépendamment autour des hanches, des épaules et de la nuque.
 const playerProgram=program(`
+uniform float bodyLight;
 layout(location=0) in vec4 pos;
 layout(location=1) in vec4 normal;
 layout(location=2) in vec4 shade;
@@ -5083,7 +5761,7 @@ void main(){
   vec3 rgb=shade.rgb*lighting*mix(vec3(.57,.61,.8),vec3(1.),day);
   if(normal.w>.5)rgb=mix(rgb,vec3(.11,.08,.19),blink);
   if(normal.w<-.5)rgb=shade.rgb*vec3(1.12,1.08+.07*sin(8.*time),1.);
-  tint=mix(rgb,vec3(1.,.36,.27),flash);
+  tint=mix(rgb*bodyLight,vec3(1.,.36,.27),flash);
 }`,`
 in vec3 tint;
 out vec4 outColor;
@@ -5132,6 +5810,9 @@ function drawPlayer(t){
     }
   }
   const loc=n=>gl.getUniformLocation(playerProgram,n);
+  const c=column(floor(avatar.x),floor(avatar.z)),level=floor(avatar.y+1);
+  const dark=level<roofHeights[c]&&held!==TORCH&&!(world.survival&&world.pack.items[BEACON_RELIC]);
+  gl.uniform1f(loc('bodyLight'),dark?glow[c+L*level]/255:1);
   gl.uniform3f(loc('root'),avatar.x,avatar.y+slope-(riding?.245:0)+abs(stride)*.047+.004*(1+sin(t*2.7)),avatar.z);
   gl.uniform2f(loc('facing'),sin(yaw),cos(yaw));
   const chassis=riding&&wagonAt(riding);
@@ -5144,6 +5825,11 @@ function drawPlayer(t){
 }
 
 function render(cam,t,dt,day,range=202){
+  if(roofDirty){
+    gl.activeTexture(gl.TEXTURE2);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,N,gl.RED,gl.UNSIGNED_BYTE,roofHeights);
+    gl.activeTexture(gl.TEXTURE0);roofDirty=false
+  }
   const w=scene.width,h=scene.height;
   const {x,y,z,pitch,yaw}=cam;
   let sx=sin(yaw),cx=cos(yaw),sy=sin(pitch),cy=cos(pitch);
@@ -5165,6 +5851,7 @@ function render(cam,t,dt,day,range=202){
   gl.depthMask(true);gl.depthFunc(gl.LESS);
   if(shadowDirty){
     gl.useProgram(shadowProgram);
+    gl.uniform1f(gl.getUniformLocation(shadowProgram,'lift'),SEA-12);
     gl.bindFramebuffer(gl.FRAMEBUFFER,shadowBuffer);
     gl.viewport(0,0,D,D);gl.clear(gl.DEPTH_BUFFER_BIT);
     for(let c of chunks)draw(c.main);
@@ -5176,6 +5863,9 @@ function render(cam,t,dt,day,range=202){
     gl.uniform3f(uni('eye'),x,y,z);gl.uniform3fv(uni('forward'),ahead);gl.uniform3fv(uni('right'),across);gl.uniform3fv(uni('up'),above);
     gl.uniform2f(uni('lens'),lens*w/h,lens);gl.uniform1f(uni('day'),day);
     gl.uniform3fv(uni('climate'),weather);
+    gl.uniform1f(uni('lift'),SEA-12);
+    gl.uniform1f(uni('depths'),cam.menu?0:1);
+    gl.uniform1f(uni('nightSight'),world?.survival&&world.pack.items[BEACON_RELIC]?1:0);
     gl.uniform4f(uni('torchPoint'),avatar.x,avatar.y+1.35,avatar.z,!cam.menu&&hotbar[selected]===TORCH?1:0);
     gl.uniform1f(uni('time'),t);gl.uniform1f(uni('range'),range);gl.uniform1f(uni('wet'),wet)
   }
@@ -5561,7 +6251,7 @@ function drawWeapon(id,day,t,aspect){
 let heldMesh={},lastItem=0,swing=-1;
 function heldItem(day,t,aspect){
  const id=hotbar[selected];
- if(!id||itemNames[id]||isPanel(id)||isLadder(id)||isRail(id))return;
+ if(!id||itemNames[id]||isPanel(id)||isLadder(id)||isRail(id)||isDetector(id))return;
  if(id!==lastItem){
    lastItem=id;
    if(plant(id)){
@@ -5712,7 +6402,7 @@ resize();window.addEventListener('resize',resize);
 function panorama(t){
  let aspect=scene.width/scene.height;
  let narrow=aspect<.9;
- return {x:18.3,y:narrow?22.9:22.0,z:narrow?35:30.3,yaw:(narrow?-.49:-.541)-(narrow?0:Math.atan(min(.42,aspect*.225)))+.009*sin(t*.13),pitch:(narrow?-.12:-.051)+.005*cos(t*.17),menu:true,fov:narrow?72:aspect<1.4?64:55}
+  return {x:18.3,y:SEA+(narrow?10.9:10),z:narrow?35:30.3,yaw:(narrow?-.49:-.541)-(narrow?0:Math.atan(min(.42,aspect*.225)))+.009*sin(t*.13),pitch:(narrow?-.12:-.051)+.005*cos(t*.17),menu:true,fov:narrow?72:aspect<1.4?64:55}
 }
 const particles=[];let hit=null;
 
@@ -5842,6 +6532,7 @@ const recipes=(()=>{
   blend(materials,105,2,SHARD,108);
   blend(care,BALM,2,DUST,WOOL,23);
   bench(tools,EXPLOSIVE,1,[[8,102,8],[DUST,108,DUST],[8,8,8]]);
+  bench(tools,BEACON_RELIC,1,[[0,102,0],[CAVE_GEM,VAULT_EYE,MINE_SEAL],[0,104,0]]);
   blend(tools,EXPLOSIVE,1,CORE,102,8);
   blend(combat,ARROW,12,BONE,100,FEATHER);
   blend(combat,BOLT,8,BONE,100,101);
@@ -5854,8 +6545,10 @@ const recipes=(()=>{
   hand(electric,LEVER,1,[[100],[3]]);
   hand(electric,RED_BUTTON,1,[[3]]);
   hand(electric,PLATE,1,[[3,3]]);
+  bench(electric,DETECTOR,1,[[0,105,0],[104,REDSTONE,104],[3,3,3]]);
   hand(electric,RED_TORCH,1,[[REDSTONE],[100]]);
   bench(electric,REPEATER,1,[[RED_TORCH,REDSTONE,RED_TORCH],[3,3,3]]);
+  bench(electric,ARROW_TRAP,1,[[3,3,3],[3,BOW,3],[3,REDSTONE,3]]);
   bench(electric,RED_LAMP,1,[[0,REDSTONE,0],[REDSTONE,19,REDSTONE],[0,REDSTONE,0]]);
   bench(electric,RED_BLOCK,1,Array.from({length:3},()=>[REDSTONE,REDSTONE,REDSTONE]));
   hand(electric,REDSTONE,9,[[RED_BLOCK]]);
@@ -5936,6 +6629,7 @@ function validPack(raw,blocks){
   p.guard=floor(number(raw.guard,0,99,50));
   for(const [k,id] of blocks){
     if(id===CHEST&&raw.bins?.[k])p.bins[k]=readItems(raw.bins[k]);
+    if(isArrowTrap(id))stockTrap({pack:p},k,raw.bins?.[k]?.[ARROW]);
     if(id!==KILN||!raw.ovens?.[k])continue;
     const q=raw.ovens[k],r=kilnRecipe(q.input);
     if(!r||r.out!==q.out)continue;
@@ -6156,7 +6850,7 @@ function toast(message,ms=2600){
 }
 const number=(n,lo,hi,d)=>Number.isFinite(n)?clamp(n,lo,hi):d;
 function fresh(name='Vallée des sapins',seed=valleySeed){
- return {name,seed,skin:'madoka',biomes:true,plain:false,survival:false,blocks:[],streams:[],fires:[],animals:[],clock:10,health:fullHealth,pack:newPack(),outfit:readOutfit(),bar:[...starter],selected:0,pose:null}
+ return {name,seed,skin:'madoka',biomes:true,depths:true,abyss:true,plain:false,survival:false,blocks:[],streams:[],fires:[],animals:[],clock:10,health:fullHealth,pack:newPack(),outfit:readOutfit(),bar:[...starter],selected:0,pose:null}
 }
 // L'entrée fait partie des constructions du nouveau monde. Les anciens chalets restent intacts.
 function fitLodgeDoor(w){
@@ -6169,15 +6863,21 @@ function fitLodgeDoor(w){
  return w
 }
 function validWorld(obj){
+ const H=BASE_HEIGHT+(obj?.abyss===true&&obj?.depths===true?STRATA:0);
  if(!obj||typeof obj.name!=='string'||!Number.isInteger(obj.seed)||!Array.isArray(obj.blocks)||obj.blocks.length>L*(H-1))throw Error('Monde invalide');
  const w=fresh(obj.name.trim().slice(0,32)||'Vallée',obj.seed|0);
  w.plain=obj.plain===true;
  // Les anciennes sauvegardes ne stockent que leurs écarts au relief d'origine.
  w.biomes=obj.biomes===true;
+ w.depths=obj.depths===true;
+ w.abyss=w.depths&&obj.abyss===true;
+ w.darkCaves=obj.darkCaves===true;
  w.survival=obj.survival===true;
  w.skin=obj.skin==='explorer'?'explorer':'madoka';
  for(let e of obj.blocks){
-   if(!Array.isArray(e)||e.length!==2||!Number.isInteger(e[0])||e[0]<L||e[0]>=cells.length||!Number.isInteger(e[1])||e[1]<0||(e[1]!==0&&!ids[e[1]]))throw Error('Bloc invalide');
+   // Les anciennes variantes Monstre et Objet partageaient déjà le même objet.
+   if(Array.isArray(e)&&e.length===2&&(e[1]===330||e[1]===331))e=[e[0],DETECTOR];
+   if(!Array.isArray(e)||e.length!==2||!Number.isInteger(e[0])||e[0]<L||e[0]>=H*L||!Number.isInteger(e[1])||e[1]<0||(e[1]!==0&&!ids[e[1]]))throw Error('Bloc invalide');
    w.blocks.push(e)
  }
  if(w.blocks.some(([,b])=>isDoor(b))){
@@ -6193,13 +6893,13 @@ function validWorld(obj){
  }
  if(Array.isArray(obj.circuit)){
    w.circuit=obj.circuit.filter(e=>Array.isArray(e)&&e.length===2&&Number.isInteger(e[0])&&e[0]>=L&&
-     e[0]<cells.length&&Number.isFinite(e[1])&&e[1]>=0&&e[1]<=1)
+     e[0]<H*L&&Number.isFinite(e[1])&&e[1]>=0&&e[1]<=1)
  }
  if(obj.streams!==undefined){
    if(!Array.isArray(obj.streams)||obj.streams.length>L*(H-1))throw Error('Courants invalides');
    for(let v of obj.streams){
      const f=v&15;
-     if(!Number.isInteger(v)||v<L*32||v>=cells.length*32||!f||(f!==FALL&&f>((v&16)?3:7)))throw Error('Niveau de liquide invalide');
+     if(!Number.isInteger(v)||v<L*32||v>=H*L*32||!f||(f!==FALL&&f>((v&16)?3:7)))throw Error('Niveau de liquide invalide');
      w.streams.push(v)
    }
  }
@@ -6208,7 +6908,7 @@ function validWorld(obj){
    for(const entry of obj.fires){
      if(!Array.isArray(entry)||![2,3].includes(entry.length))throw Error('Foyer invalide');
      const [k,age,distance=0]=entry;
-     if(!Number.isInteger(k)||k<L||k>=cells.length||!Number.isInteger(age)||age<0||age>=40)throw Error('Combustion invalide');
+     if(!Number.isInteger(k)||k<L||k>=H*L||!Number.isInteger(age)||age<0||age>=40)throw Error('Combustion invalide');
      if(!Number.isInteger(distance)||distance<0||distance>grassReach)throw Error('Propagation invalide');
      w.fires.push(entry.slice())
    }
@@ -6280,8 +6980,9 @@ function save(){
    world.circuit=[];
    for(const k of redNodes){
      const b=circuitType(cells[k]);
-     if(turnedRails.has(k)||redDriven.has(k)||isRelay(b)&&redOutputs.has(k)||isPanel(b)&&(redPower.has(k)||doorPending.has(k)))world.circuit.push([k,1]);
+     if(isArrowTrap(b)&&redPower.has(k)||turnedRails.has(k)||redDriven.has(k)||isRelay(b)&&redOutputs.has(k)||isPanel(b)&&(redPower.has(k)||doorPending.has(k)))world.circuit.push([k,1]);
      else if(b===RED_TORCH&&!redOutputs.has(k))world.circuit.push([k,0]);
+     else if(isDetector(b)&&detectors.get(k)>elapsed)world.circuit.push([k,detectors.get(k)-elapsed]);
      else if(redButtons.has(k))world.circuit.push([k,clamp(redButtons.get(k)-elapsed,0,1)])
    }
    changed=false
@@ -6290,6 +6991,7 @@ function save(){
  if(!persistWorlds(worlds,current)&&!warned)toast('Sauvegarde locale indisponible. Exporte ton monde dans « Mes mondes ».',5200)
 }
 function loadWorld(i){
+ fuseSound.stop();
  riding=pushedTrain=null;trains.length=0;occupiedSensors.clear();
  pistonMotions.clear();movingBlocks.clear();
  doorMotions.clear();doorPending.clear();
@@ -6298,7 +7000,8 @@ function loadWorld(i){
  creativeOvens={};kilnClock=0;
  archery.ready=false;
  // Sans sauvegarde, le panorama d'accueil utilise une vallée temporaire.
- current=i;world=i===-1?fresh():worlds[i];generate(world.seed,world.plain,world.biomes,world.animals);
+ current=i;world=i===-1?fresh():worlds[i];
+ generate(world.seed,world.plain,world.biomes,world.animals,world.depths&&i!==-1?world:null);
  editMap=new Map(world.blocks);
  for(const [k,b] of editMap)put((k&255)-B,k>>16,(k>>8&255)-B,b);
  // Reprendre uniquement les retours interrompus, sans toucher aux anciennes constructions.
@@ -6314,8 +7017,9 @@ function loadWorld(i){
    const b=circuitType(cells[k]);
    if(isPiston(b)&&value)redDriven.add(k);
    if(isTurnout(b)&&value)turnedRails.add(k);
-   if(isPanel(b)&&value)redPower.set(k,1);
+   if((isPanel(b)||isArrowTrap(b))&&value)redPower.set(k,1);
    if(b===RED_BUTTON&&value)redButtons.set(k,elapsed+value);
+   if(isDetector(b)&&value)detectors.set(k,elapsed+min(value,detectorHold));
    if(isRelay(b)&&value)redOutputs.add(k);
    if(b===RED_TORCH&&!value)redOutputs.delete(k)
  }
@@ -6366,7 +7070,20 @@ function choose(i){
  }
  $('#blockName').textContent=itemName(id);
  const holder=$('#heldTool');holder.replaceChildren();
- if(isRail(id)||isLadder(id)||isPanel(id)||itemNames[id]&&!handModel(id))holder.append(blockIcon(id))
+ if(isRail(id)||isLadder(id)||isPanel(id)||isDetector(id)||itemNames[id]&&!handModel(id))holder.append(blockIcon(id))
+}
+function belowGround(){
+  const {x,y,z}=avatar;
+  if(!world?.depths||y+1>=reliefGrid[column(floor(x),floor(z))]||immersed(x,y+1,z))return null;
+  for(const p of mineEntrances){
+    const u=(x-p.x)*p.sign,v=p.z-z;
+    if((p.deep||world.abyss)&&y<6&&abs(u-p.len)<8&&v>=p.line+12&&v<=p.line+29)return p.deep?'Crypte de l’Œil':'Crypte du Nord';
+    if(world.abyss&&y<62&&u>=p.len-4&&u<p.len+21&&v>=p.line+9&&v<p.line+32)return 'Grand puits';
+    if(y<SEA-2&&(u>=-3&&u<=p.len+3&&abs(v-p.line)<=3||
+       abs(u-9)<=3&&v>=p.line&&v<=p.line+15||abs(u)<=3&&v>=24&&v<=p.line||
+       (p.deep||world.abyss)&&abs(u-p.len)<3&&v>p.line&&v<=p.line+10))return 'Mine abandonnée'
+  }
+  return 'Cavernes'
 }
 function showStats(){
  fuseAlert();
@@ -6385,14 +7102,20 @@ function showStats(){
  $('#rise').setAttribute('aria-label',riding?'Freiner':'Sauter ou monter');
  $('#descend').setAttribute('aria-label',riding?'Quitter le wagon':'Descendre');
  const tag=$('#region');
- tag.hidden=!world?.biomes;
+ const area=belowGround();
+ tag.hidden=!world?.biomes&&!(area&&world?.abyss);
  if(!tag.hidden){
    const id=biomeAt(avatar.x,avatar.z);
-   if(tag.dataset.biome!==String(id)){
-     const tile=[1,6,22,FROSTPINE,CACTUS,REDROCK,ACACIA,REED,4,WATER,WATER][id];
-     tag.dataset.biome=id;
-     tag.replaceChildren(blockIcon(tile),biomes[id].name);
-     node('kbd',tag,'','M')
+   const depth=area&&world.abyss?max(0,reliefGrid[column(floor(avatar.x),floor(avatar.z))]-floor(avatar.y+.001)):0;
+   const stratum=seams.find(([,lo,hi])=>depth>=lo&&depth<=hi)?.[5]||'Sol';
+   const label=depth?((area==='Cavernes'||area==='Grand puits'?stratum:area)+' · ↓ '+depth):area||biomes[id].name;
+   if(tag.dataset.biome!==label){
+     const tile=area?(area==='Cavernes'?26:area==='Mine abandonnée'?RAIL:42):
+       [1,6,22,FROSTPINE,CACTUS,REDROCK,ACACIA,REED,4,WATER,WATER][id];
+     tag.dataset.biome=label;
+     tag.replaceChildren(blockIcon(tile),label);
+     if(world.biomes)node('kbd',tag,'','M');
+     tag.title=depth?area+' · '+stratum+' · '+depth+' blocs sous terre':'Carte des biomes (M)'
    }
  }
  $('#coords').hidden=!prefs.coords;
@@ -6401,8 +7124,9 @@ function showStats(){
  const available=world&&!clean&&viewMode!==2&&!hunt.target?.m;
  const vehicle=available?wagonTarget():null;
  const seen=available&&!vehicle?observeAnimal():null;
- const bridge=available&&hit&&conductsDust(hit.b)?bridgeLevel(index(hit.x,hit.y,hit.z)):-1;
- const machine=available&&hit&&(bridge>=0||isPanel(hit.b)||isPiston(hit.b)||circuitPiece(hit.b)||hit.b===RED_LAMP||hit.b===RED_BLOCK||isRail(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight');
+ const conductor=available&&hit&&conductsDust(hit.b)?index(hit.x,hit.y,hit.z):-1;
+ const bridge=conductor>=0?redPower.get(conductor)??bridgeLevel(conductor):-1;
+ const machine=available&&hit&&(isArrowTrap(hit.b)||bridge>=0||isPanel(hit.b)||isPiston(hit.b)||circuitPiece(hit.b)||hit.b===RED_LAMP||hit.b===RED_BLOCK||isRail(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight');
  const onRungs=available&&(ladder||isLadder(hit?.b));
  label.hidden=!seen&&!machine&&!onRungs&&!vehicle;
  if(vehicle){
@@ -6413,12 +7137,13 @@ function showStats(){
  if(machine){
    const k=index(hit.x,hit.y,hit.z),b=circuitType(hit.b),trigger=fine?'Clic droit':'↔';
    const level=redPower.get(isDoor(b)?doorBase(k):isPiston(b)&&b>=PISTON_HEAD?pistonPartner(k):k)||0;
-   const caption=bridge>=0?'Pont de redstone · '+bridge+'/15':
+   const caption=isArrowTrap(b)?trapCaption(k,trigger):bridge>=0?(redPower.has(k)?'Bloc alimenté · ':'Pont de redstone · ')+bridge+'/15':
      isPanel(b)?(level?(isHatch(b)?'Trappe':'Porte')+' alimentée · '+level+'/15':panelMaterial(b)?itemName(b)+' · Redstone requise':trigger+(panelOpen(b)?' · Fermer':' · Ouvrir')):
      isPiston(b)?(level?'Piston alimenté · '+level+'/15':trigger+' · Actionner le piston'):
      isRail(b)?(isCart(hotbar[selected])?trigger+' · Poser le wagon':isTurnout(b)?turnoutCaption(k,trigger):b===RAIL&&[LEVER,TURNOUT].includes(hotbar[selected])?trigger+' · Installer un aiguillage':itemName(b)+(b===RAIL?'':level?' · Actif':' · Inactif')):
      b===REDSTONE?'Redstone · '+level+'/15':
      b===PLATE?(level?'Plaque de pression · 15/15':'Plaque de pression · Marche dessus'):
+     isDetector(b)?detectorCaption(k,trigger,level):
      isRelay(b)?'Répéteur · 0,'+relayDelay(b)+' s · '+trigger:
      b===LEVER||b===LEVER_ON?trigger+(b===LEVER?' · Allumer':' · Éteindre'):
      b===RED_BUTTON?trigger+' · Impulsion 1 s':itemName(b)+' · '+level+'/15';
@@ -6431,6 +7156,77 @@ function showStats(){
    if(label.textContent!==caption)label.textContent=caption
  }
 }
+// Un seul souffle stéréo pour les mèches proches. Le foyer le plus proche
+// reste audible dans une chaîne, sans superposer des dizaines de sons.
+const fuseSound={
+  unlock(){
+    const Context=window.AudioContext||window.webkitAudioContext;
+    if(!prefs.sound||!Context)return;
+    try{
+      this.ctx??=new Context();
+      if(this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})
+    }catch{} // Le jeu reste utilisable si le navigateur refuse l'audio.
+  },
+  noise(){
+    // Souffle filtré et petits crépitements irréguliers. Tirage indépendant
+    // du monde et tampon commun à toutes les mises à feu.
+    const rate=24000,buffer=this.ctx.createBuffer(1,rate*4,rate);
+    const data=buffer.getChannelData(0),rand=random(0xe4c517);
+    let fast=0,slow=0,grain=0,snap=0,decay=0,next=0;
+    for(let i=0;i<data.length;i++){
+      const n=2*rand()-1;
+      fast+=.79*(n-fast);slow+=.33*(n-slow);grain+=.002*(n-grain);
+      if(--next<=0){
+        snap=.14+.46*rand()**2;decay=.969+.025*rand();
+        next=60+floor(2200*rand()**2)
+      }
+      data[i]=(fast-slow)*(.24+1.6*grain)+snap*(n-.4*slow);
+      snap*=decay
+    }
+    return buffer
+  },
+  stop(){
+    if(!this.source)return;
+    const t=this.ctx.currentTime;
+    this.gain.gain.setTargetAtTime(0,t,.004);
+    this.source.stop(t+.02);this.source=null
+  },
+  sample(age,k){
+    if(cells[k]!==EXPLOSIVE)return;
+    const dx=(k&255)-B+.5-avatar.x,dz=(k>>8&255)-B+.5-avatar.z,dy=(k>>16)-avatar.y-.55;
+    const d2=dx*dx+dy*dy+dz*dz;
+    if(d2>=196)return;
+    const d=sqrt(d2),energy=(1-smooth(1,14,d))**2;
+    this.power+=energy;
+    this.side+=energy*(dx*cos(avatar.yaw)+dz*sin(avatar.yaw))/max(d,1);
+    this.age+=energy*age
+  },
+  update(){
+    if(!this.ctx||!prefs.sound||!playing||paused||document.hidden||!burning.size)return this.stop();
+    this.power=this.side=this.age=0;
+    burning.forEach(this.sample,this);
+    if(!this.power)return this.stop();
+    const ctx=this.ctx,progress=this.age/(fuseTime*this.power);
+    const volume=min(.94,sqrt(this.power)*(.58+.17*progress)),pan=.76*this.side/this.power;
+    const speed=.9+.26*progress;
+    if(!this.source){
+      this.buffer??=this.noise();
+      this.source=ctx.createBufferSource();
+      this.source.loop=true;this.source.buffer=this.buffer;
+      this.gain=ctx.createGain();this.gain.gain.value=0;
+      this.pan=ctx.createStereoPanner?.();
+      this.source.connect(this.gain);
+      if(this.pan)this.gain.connect(this.pan).connect(ctx.destination);
+      else this.gain.connect(ctx.destination);
+      this.source.start(0,progress*this.buffer.duration);
+      this.volume=this.balance=this.speed=-2
+    }
+    const now=ctx.currentTime;
+    if(abs(this.volume-volume)>.004)this.gain.gain.setTargetAtTime(this.volume=volume,now,.026);
+    if(this.pan&&abs(this.balance-pan)>.01)this.pan.pan.setTargetAtTime(this.balance=pan,now,.033);
+    if(abs(this.speed-speed)>.01)this.source.playbackRate.setTargetAtTime(this.speed=speed,now,.06)
+  }
+};
 const clips=FX.map(src=>new Audio(src));
 const wheelClicks=[new Audio(FX[0]),new Audio(FX[0])];
 function clickRails(lead){
@@ -6452,7 +7248,11 @@ function soundIcon(){
  $('#sound').title=prefs.sound?'Couper le son':'Activer le son';
  $('#sound').setAttribute('aria-label',$('#sound').title)
 }
-function switchSound(){prefs.sound=!prefs.sound;soundIcon();effect(0,1.3,.5);save()}
+function switchSound(){
+ prefs.sound=!prefs.sound;
+ if(prefs.sound)fuseSound.unlock();
+ fuseSound.update();soundIcon();effect(0,1.3,.5);save()
+}
 
 /* Déplacement continu et traversée de la grille pour la visée. */
 const radius=.295,tall=1.77;
@@ -6745,7 +7545,7 @@ function senseTrains(){
   for(const tr of trains)for(const c of tr.cars)if(cells[c.k]===SENSOR_RAIL)active.add(c.k);
   for(const k of occupiedSensors)if(!active.has(k)){
     occupiedSensors.delete(k);
-    if(cells[k]!==RED_TORCH&&!isRelay(cells[k]))redOutputs.delete(k);
+    if(cells[k]!==RED_TORCH&&!isRelay(cells[k])&&!isDetector(cells[k]))redOutputs.delete(k);
     redDirty=true
   }
   for(const k of active)if(!occupiedSensors.has(k)||!redOutputs.has(k)){
@@ -7123,7 +7923,7 @@ function toggleFlight(){
 }
 function burst(x,y,z,b){
  for(let i=0;i<11;i++)particles.push({x:x+.18+Math.random()*.64,y:y+.5+Math.random()*.42,z:z+.18+Math.random()*.64,
-   dx:Math.random()*4-2,dz:Math.random()*4-2,v:Math.random()*3,life:.27+Math.random()*.27,hex:tones[b],size:.055+Math.random()*.105})
+   dx:Math.random()*4-2,dz:Math.random()*4-2,v:Math.random()*3,life:.27+Math.random()*.27,hex:isDetector(b)?0x31d8ff:tones[b],size:.055+Math.random()*.105})
 }
 function overlaps(x,y,z){
  const p=avatar;
@@ -7314,6 +8114,18 @@ function healPlayer(id=109){
   else toast(message,1500)
 }
 function sourceHint(id){
+  if(id===CAVE_GEM)return 'Fouille la niche bleue dans la galerie latérale de la caverne. Cette géode sert à fabriquer le Talisman des Cimes.';
+  if(world?.abyss){
+    if(id===COAL_ORE)return 'Houillère · De 6 à 14 blocs de profondeur. Pioche en bois ou mieux.';
+    if(id===25)return 'Roche cuivrée · De 15 à 26 blocs de profondeur. Pioche en pierre ou mieux.';
+    if(id===IRON_ORE)return 'Roche ferrugineuse · De 27 à 39 blocs de profondeur. Pioche en pierre ou mieux. À fondre au four.';
+    if(id===RED_ORE)return 'Failles rouges · De 40 à 51 blocs de profondeur. Pioche en pierre ou mieux pour obtenir 4 poudres.';
+    if(id===26)return 'Abysses · De 52 à 61 blocs de profondeur. Pioche en cuivre ou en cristal.';
+    if(id===OBSIDIAN)return 'Abysses · À partir de 62 blocs de profondeur. À extraire avec une pioche en cristal.'
+  }
+  if(id===MINE_SEAL)return 'Actionne le levier de la mine et fouille le wagon-coffre sur la voie secondaire. Le sceau sert à fabriquer le Talisman des Cimes.';
+  if(id===VAULT_EYE)return 'Les gardiens de la crypte veillent sur ce joyau. Récupère-le dans leur coffre pour fabriquer le Talisman des Cimes.';
+  if(id===BEACON_RELIC)return 'En Survie, garde ce talisman dans ton sac pour voir dans l’obscurité.';
   if(isTurnout(id))return 'Pose-le au centre d’un T. Un clic droit change l’entrée commune. Le levier ou la redstone choisit la sortie. Le trait jaune montre la voie ouverte.';
   if(id===RAIL)return 'Pose une voie continue sur des blocs solides. Relie deux directions pour un virage ou monte d’un bloc pour une pente. Utilise un levier sur un rail pour en faire un aiguillage.';
   if(id===BOOST_RAIL)return 'Alimente le rail par la redstone pour accélérer. Hors tension, il freine le convoi.';
@@ -7330,10 +8142,12 @@ function sourceHint(id){
   if(id===REDSTONE)return 'Pose la poudre au sol. Un bloc de roche ou de bois entre deux poudres alignées fait le pont. Portée de 15 blocs, pont compris. Vise la piste pour lire sa puissance.';
   if(id===RED_BLOCK)return 'Source permanente de puissance 15. Démonte ce bloc à la main pour récupérer 9 poudres.';
   if(id===RED_TORCH)return 'Pose la torche au sol ou sur le côté d’un bloc. Elle fournit 15/15 et s’éteint quand son support reçoit du courant.';
+  if(id===ARROW_TRAP)return 'Sur un mur, il tire vers l’extérieur. Au sol, il tire dans la direction de ton regard à la pose. Une flèche par impulsion de redstone. En Survie, utilise des flèches sur le bloc pour le charger.';
   if(id===RED_LAMP)return 'Pose la lampe sur un pont de redstone ou à côté d’une piste ou d’une source. Elle s’allume dès qu’elle reçoit du courant.';
   if(id===LEVER)return 'Pose le levier au sol ou sur un mur. Clic droit ou ↔ pour allumer ou couper le courant. Son état est sauvegardé.';
   if(id===RED_BUTTON)return 'Pose le bouton au sol ou sur un mur. Clic droit ou ↔ pour envoyer une impulsion d’une seconde.';
   if(id===PLATE)return 'Marche dessus pour alimenter la piste et le bloc plein sous la plaque. Le signal dure encore 0,5 s après ton passage. Les animaux et les monstres la déclenchent aussi.';
+  if(isDetector(id))return 'Il surveille les 4 cases devant la lentille, jusqu’au premier obstacle. Vise-le pour voir sa portée. '+(fine?'Clic droit':'Touche ↔')+' pour le tourner. Tout passage alimente ses 6 faces à 15, puis le signal persiste 0,6 s. Relie un bloc voisin à un piège à flèches ou à un explosif avec de la redstone.';
   if(id===REPEATER)return 'Rétablit la puissance à 15 dans le sens de la flèche. Clic droit ou ↔ pour régler le délai de 0,1 à 0,4 s.';
   if(id===PISTON||id===STICKY)return 'Aller-retour au clic. Reste déployé sous courant. '+
     (id===STICKY?'Ramène un bloc à la coupure.':'Pousse jusqu’à 12 blocs.');
@@ -7351,7 +8165,7 @@ function sourceHint(id){
   if(armorSlot(id))return 'Protection +'+defenseOf(id)+' % · Durabilité '+durability(id)+' coups · I pour ouvrir la fiche du personnage.';
   if(id===BOW)return 'Maintiens le clic gauche ou R et relâche pour tirer. Une flèche à pleine tension inflige 4 dégâts.';
   if(id===CROSSBOW)return 'Un clic pour armer, un autre pour tirer. Un carreau inflige 5 dégâts.';
-  if(id===ARROW||id===BOLT)return 'Munition pour '+(id===ARROW?'l’arc':'l’arbalète')+'. Garde-la dans ton sac, elle sera utilisée automatiquement.'+(id===ARROW?' Les squelettes archers en donnent trois.':'');
+  if(id===ARROW||id===BOLT)return 'Munition pour '+(id===ARROW?'l’arc':'l’arbalète')+'. Garde-la dans ton sac, elle sera utilisée automatiquement.'+(id===ARROW?' Les flèches peuvent aussi charger un piège à flèches.':'');
   if(id===5)return 'À mains nues, maintiens la coupe pendant 5 s. Une hache accélère la coupe. Au four, un tronc donne deux charbons de bois en 5 s.';
   if(id===COAL_ORE)return 'Extrais le charbon avec une pioche en bois ou mieux.';
   if(id===COAL)return 'Extrait des filons noirs dans la roche. Chauffe le four pendant 40 s.';
@@ -7476,6 +8290,8 @@ const relayDir=b=>[-N,1,N,-1][(b-REPEATER)%4];
 const relayDelay=b=>1+floor((b-REPEATER)/4);
 function trackCircuit(k,old,b){
   redDirty=true;
+  // La poussière peut rejoindre l'autre face d'un bloc au contact du détecteur.
+  if(isDetector(old)!==isDetector(b))eachFace(k,q=>{if(conductsDust(cells[q]))markFluid(q,true,false)});
   // Une piste peut rejoindre le mur du côté opposé à la commande.
   for(const id of [old,b])if(isWall(id)&&powersSupport(circuitType(id))){
     const support=supportOf(k,id);
@@ -7486,6 +8302,8 @@ function trackCircuit(k,old,b){
     if(wireBridge(k,d))markFluid(k+d,true,false)
   }
   if(circuitNode(b))redNodes.add(k);else redNodes.delete(k);
+  if(isDetector(b))detectors.set(k,0);
+  else if(isDetector(old))detectors.delete(k);
   if(b===PLATE)redPlates.add(k);else if(old===PLATE){
     redPlates.delete(k);plateUntil.delete(k);
     if(playerPlate===k){playerPlate=-1;plateStatus.hidden=true}
@@ -7499,6 +8317,7 @@ function trackCircuit(k,old,b){
   if(old===RED_LAMP||b===RED_LAMP)markFluid(k,true,true)
 }
 function resetCircuit(){
+  detectors.clear();
   for(const set of [redNodes,redPlates,plateUntil,redButtons,redOutputs,redDelays,redDriven,redPower,turnedRails,pendingTurnouts])set.clear();
   playerPlate=-1;plateStatus.hidden=true;
   redDirty=true;redCause=null;redRetryAt=Infinity
@@ -7527,8 +8346,9 @@ function wireNeighbor(k,d){
   if(solid(b)&&!solid(cells[k+L])&&cells[q+L]===REDSTONE)return q+L;
   if(conductsDust(b))for(const side of sides){
     const part=cells[q+side];
-    if(canStep(q,side)&&isWall(part)&&wallDir(part)===side&&powersSupport(circuitType(part)))return q
+    if(canStep(q,side)&&(isDetector(part)||isWall(part)&&wallDir(part)===side&&powersSupport(circuitType(part))))return q
   }
+  if(conductsDust(b)&&isDetector(cells[q-L]))return q;
   if(!solid(b)&&cells[q-L]===REDSTONE)return q-L;
   return -1
 }
@@ -7559,9 +8379,75 @@ function stepPlates(){
   }
   if(playerPlate>=0){
     const end=plateUntil.get(playerPlate);
-    plateStatus.hidden=!end;
+    // Le piège ne révèle pas sa mise à feu par la jauge de la dalle.
+    plateStatus.hidden=!end||cells[playerPlate-L]===EXPLOSIVE||
+      sides.some(d=>canStep(playerPlate,d)&&cells[playerPlate+d]===EXPLOSIVE);
     if(end)plateStatus.style.setProperty('--charge',clamp((end-elapsed)/plateHold,0,1));
     else playerPlate=-1
+  }
+}
+// Les limites sont celles des cases, sans inclure la case du détecteur.
+// Les blocs poussés sont déjà inscrits à destination pendant leur animation.
+function detectorBeam(k){
+  const d=detectorDir(cells[k]),dx=abs(d)===1?d:0,dz=dx?0:d/N;
+  const x=(k&255)-B,y=k>>16,z=(k>>8&255)-B;
+  let length=0;
+  while(length<detectorRange&&canStep(k,d)){
+    k+=d;
+    if(obstructs(cells[k])&&!movingBlocks.has(k))break;
+    length++
+  }
+  return {dx,dz,length,y,
+    x0:x+(dx<0?-length:dx),x1:x+1+(dx>0?length:dx),
+    z0:z+(dz<0?-length:dz),z1:z+1+(dz>0?length:dz)}
+}
+function detectorCaption(k,trigger,level){
+  const {length}=detectorBeam(k),dir=sideNames[detectorIds.indexOf(cells[k])];
+  const reach=length?length+(length>1?' blocs':' bloc'):'Bloqué';
+  return 'Détecteur · '+dir+' · '+reach+' · '+level+'/15 · '+trigger+' pour tourner'
+}
+// Tester tout le segment de vol, même si les deux extrémités sont hors champ.
+function crossesBeam(p,dir,length,beam){
+  const start=[p.x,p.y,p.z],low=[beam.x0,beam.y,beam.z0],high=[beam.x1,beam.y+1,beam.z1];
+  let enter=0,exit=length;
+  for(let i=0;i<3;i++){
+    const u=dir[i],a=low[i]-start[i],b=high[i]-start[i];
+    if(abs(u)<1e-8){if(a>0||b<=0)return false;continue}
+    enter=max(enter,(u>0?a:b)/u);exit=min(exit,(u>0?b:a)/u);
+    if(enter>=exit)return false
+  }
+  return true
+}
+function detectProjectiles(p,dir,length){
+  for(const k of detectors.keys()){
+    const beam=detectorBeam(k);
+    if(beam.length&&crossesBeam(p,dir,length,beam))detectors.set(k,elapsed+detectorHold)
+  }
+}
+function stepDetectors(){
+  for(const [k,end] of detectors){
+    const {x0,x1,y,z0,z1}=detectorBeam(k);
+    const aligned=(x,z)=>x>=x0&&x<x1&&z>=z0&&z<z1;
+    const within=h=>h>=y&&h<y+1;
+    let present=aligned(avatar.x,avatar.z)&&within(avatar.y+tall/2)||
+      monsters.some(m=>!m.dead&&m.life>0&&aligned(m.x,m.z)&&within(m.y+breeds[m.kind].height/2))||
+      fauna.animals.some(a=>!a.dead&&aligned(a.x,a.z)&&
+        within(animalFoot(a,elapsed)+(a.kind==='fish'?0:min(.9,animalHeight(a)/2))))||
+      shots.some(p=>!p.stuck&&aligned(p.x,p.z)&&within(p.y))||
+      trains.some(tr=>tr.cars.some(c=>{const p=wagonAt(c);return aligned(p.x,p.z)&&within(p.y+.35)}));
+    if(!present&&movingBlocks.size)for(const m of pistonMotions.values()){
+      const [dx,dy,dz]=faces[m.dir].n,t=smooth(0,pistonStroke,elapsed-m.start);
+      for(let j=0;j<m.load.length;j++){
+        const d=j+1+(m.opening?t:1-t);
+        if(aligned(m.x+.5+dx*d,m.z+.5+dz*d)&&within(m.y+.5+dy*d)){present=true;break}
+      }
+      if(present)break
+    }
+    if(present)detectors.set(k,elapsed+detectorHold);
+    const on=present||end>elapsed;
+    if(on===redOutputs.has(k))continue;
+    if(on)redOutputs.add(k);else redOutputs.delete(k);
+    redDirty=true
   }
 }
 function runSignal(){
@@ -7569,12 +8455,15 @@ function runSignal(){
   function feed(k,n){
     if(n>0&&n>(power.get(k)||0)){power.set(k,n);queue.push(k)}
   }
+  function powerBlock(k){
+    if(k>=0&&conductsDust(cells[k])){poweredSupports.add(k);feed(k,15)}
+  }
   function emits(k,to){
     const b=circuitType(cells[k]);
     if(isRelay(b))return to-k===relayDir(b);
     if(b===RED_TORCH)return to!==supportOf(k);
     if(poweredSupports.has(k))return true;
-    return b===REDSTONE||b===RED_BLOCK||b===LEVER_ON||b===PLATE||b===SENSOR_RAIL||b===RED_BUTTON
+    return b===REDSTONE||b===RED_BLOCK||b===LEVER_ON||b===PLATE||b===SENSOR_RAIL||b===RED_BUTTON||isDetector(b)
   }
   function input(k,except=-1){
     let value=0;
@@ -7585,10 +8474,10 @@ function runSignal(){
     const b=circuitType(cells[k]);
     if(b===RED_BLOCK||b===LEVER_ON||redButtons.has(k)||redOutputs.has(k)){
       feed(k,15);
-      const support=supportOf(k);
-      if(powersSupport(b)&&support>=0&&conductsDust(cells[support])){
-        poweredSupports.add(support);feed(support,15)
-      }
+      // Seule la détection est orientée. Chaque voisin conducteur devient
+      // une source pour ses fils et récepteurs, sans cascade de blocs pleins.
+      if(isDetector(b))eachFace(k,powerBlock);
+      else if(powersSupport(b))powerBlock(supportOf(k))
     }
   }
   // Traiter toutes les sources avant la première piste. Les jonctions gardent
@@ -7621,10 +8510,10 @@ function runSignal(){
       const signal=q=>isHatch(b)?input(q):max(input(q),input(q+L));
       const n=max(signal(k),twin>=0?signal(twin):0);
       if(n){power.set(k,n);if(twin>=0)power.set(twin,n)}
-    }else if(isTurnout(b)||b===BOOST_RAIL||b===RED_LAMP||b===EXPLOSIVE||isPiston(b)){
+    }else if(isTurnout(b)||b===BOOST_RAIL||b===RED_LAMP||b===EXPLOSIVE||isArrowTrap(b)||isPiston(b)){
       let n=input(k);
       // Un récepteur peut lire le pont sous lui sans réalimenter les pistes.
-      if((isTurnout(b)||b===RED_LAMP)&&k>=L)n=max(n,bridgeLevel(k-L,power));
+      if((isTurnout(b)||isArrowTrap(b)||b===RED_LAMP)&&k>=L)n=max(n,bridgeLevel(k-L,power));
       if(n)power.set(k,n)
     }
   }
@@ -7634,6 +8523,7 @@ function stepCircuits(dt){
   if(elapsed>=redRetryAt){redRetryAt=Infinity;redDirty=true}
   for(const [k,end] of redButtons)if(elapsed>=end){redButtons.delete(k);redDirty=true}
   if(redPlates.size)stepPlates();
+  if(detectors.size)stepDetectors();
   for(const [k,event] of redDelays)if(elapsed+1e-8>=event.at){
     redDelays.delete(k);redDirty=true;
     if(event.on)redOutputs.add(k);else redOutputs.delete(k)
@@ -7650,6 +8540,10 @@ function stepCircuits(dt){
   for(const k of redNodes){
     const b=cells[k],on=redPower.has(k);
     if(isTurnout(b)){updateTurnout(k);continue}
+    if(isArrowTrap(b)){
+      if(on&&!previous.has(k))fireTrap(k,b);
+      continue
+    }
     if(previous.get(k)!==redPower.get(k))markFluid(k,true,b===RED_LAMP);
     if(b===EXPLOSIVE&&on&&!previous.has(k)&&!burning.has(k)&&!soaked(k))startFire(k);
     if(isPanel(b)){
@@ -7674,12 +8568,67 @@ function stepCircuits(dt){
   for(const k of drives)togglePiston(k,null,true);
   redCause=null
 }
+const trapCapacity=64;
+function stockTrap(w,k,n){
+  if(Number.isSafeInteger(n)&&n>0)w.pack.bins[k]={[ARROW]:min(n,trapCapacity)};
+  else delete w.pack.bins[k]
+}
+const trapAmmo=k=>world.pack.bins[k]?.[ARROW]||0;
+function trapCaption(k,trigger){
+  const i=cells[k]-ARROW_TRAP,dir=sideNames[i];
+  const left=trapAmmo(k),load=hotbar[selected]===ARROW&&left<trapCapacity;
+  const ammo=world.survival?left+'/'+trapCapacity:'∞';
+  const status=world.survival&&load?trigger+' pour charger':world.survival&&!left?'Flèches requises':
+    !canStep(k,sides[i])||obstructs(cells[k+sides[i]])?'Sortie bloquée':
+    redPower.has(k)?'Sous tension':'Prêt';
+  return 'Piège · '+dir+' · '+ammo+' · '+status
+}
+function loadTrap(k){
+  if(!world.survival){toast(trapCaption(k),1200);return}
+  const left=trapAmmo(k),n=min(trapCapacity-left,stock(ARROW));
+  if(!n){toast(left===trapCapacity?'Piège plein.':'Il te manque des flèches.',1200);return}
+  stockTrap(world,k,left+n);adjust(ARROW,-n);changed=true;
+  refreshBelt();effect(0,1.3,.28);swing=elapsed;
+  toast('Piège chargé · '+(left+n)+'/'+trapCapacity,1300)
+}
+function fireTrap(k,id){
+  const d=sides[id-ARROW_TRAP],u=abs(d)===1?d:0,v=u?0:d/N;
+  // Commencer juste à l’intérieur de la bouche pour tester aussi le bloc voisin.
+  const x=(k&255)-B+.5+u*.49,y=(k>>16)+.56,z=(k>>8&255)-B+.5+v*.49;
+  const near=hypot(avatar.x-x,avatar.y-y,avatar.z-z);
+  if(world.survival){
+    const n=trapAmmo(k);
+    if(!n){
+      if(near<7)toast('Piège vide · Utilise des flèches sur le bloc pour le charger.',2000);
+      return
+    }
+    stockTrap(world,k,n-1);changed=true
+  }
+  const arrow={x,y,z,dx:u*20,dy:2,dz:v*20,damage:2,trap:true,bolt:false,travel:0,life:5,stuck:false};
+  // Le pied enfonce la dalle avant que le corps arrive dans l’axe.
+  // Laisser au mécanisme un bref temps de détente si elle touche la bouche.
+  if(playerPlate===k+d&&redOutputs.has(k+d)){
+    const side=u?'z':'x';
+    arrow.plate={side,offset:avatar[side]-arrow[side],until:elapsed+.14}
+  }
+  shots.push(arrow);
+  if(near<18){
+    effect(0,1.55,.46);
+    for(let i=0;i<8;i++){
+      const a=i*PI/4;
+      particles.push({x:x+.068*u,y,z:z+.068*v,dx:1.4*u+v*cos(a),dz:1.4*v-u*cos(a),
+        v:1.2+sin(a),bright:true,hex:i%2?0xff9634:0xffe491,life:.27,size:.07})
+    }
+  }
+}
 function useCircuit(k,id){
+  if(!circuitControl(id))return;
   const b=circuitType(id);
   if(b===RED_BUTTON){
     redButtons.set(k,elapsed+1);redDirty=true
   }else{
-    const type=isRelay(b)?REPEATER+(b-REPEATER+4)%16:b===LEVER?LEVER_ON:LEVER;
+    const type=isDetector(b)?detectorFacing(compass[(compass.indexOf(detectorDir(b))+1)%4]):
+      isRelay(b)?REPEATER+(b-REPEATER+4)%16:b===LEVER?LEVER_ON:LEVER;
     const next=isWall(id)?mountId(type,(id-WALL)&3):type;
     const list=[[(k&255)-B,k>>16,(k>>8&255)-B,id,next]];
     if(!applyChanges(list))return;
@@ -7818,7 +8767,7 @@ function togglePiston(k,returning=null,wired=false){
   const list=[[x,y,z,id,id+(opening?12:-12)]],load=[],hidden=new Set();
   const at=d=>[x+dx*d,y+dy*d,z+dz*d];
   const valid=pos=>pos[1]>0&&inside(...pos);
-  const movable=(pos,b)=>solid(b)&&!isPanel(b)&&b!==OBSIDIAN&&b!==CHEST&&b!==KILN&&(!isPiston(b)||b<PISTON_OPEN)&&
+  const movable=(pos,b)=>solid(b)&&!isPanel(b)&&b!==OBSIDIAN&&b!==CHEST&&b!==KILN&&!isArrowTrap(b)&&(!isPiston(b)||b<PISTON_OPEN)&&
     !burning.has(index(...pos))&&!attachments(index(...pos)).length;
   const fail=text=>{if(!wired)toast(text,1550);return false};
   const front=at(1);
@@ -7879,7 +8828,7 @@ function togglePiston(k,returning=null,wired=false){
   effect(0,opening?.87:1.13,.53);hit=trace();
   return true
 }
-const pickedItem=b=>isTurnout(b)?TURNOUT:isTorch(b)?TORCH:isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
+const pickedItem=b=>isArrowTrap(b)?ARROW_TRAP:isTurnout(b)?TURNOUT:isTorch(b)?TORCH:isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
 const minedItem=b=>isDoor(b)&&doorTop(b)?0:b===COAL_ORE?COAL:b===RED_ORE?REDSTONE:pickedItem(b);
 function interact(which,finished=null){
  if(!playing||paused)return;
@@ -7913,6 +8862,7 @@ function interact(which,finished=null){
    k=miningBase(info);if(k<0)return;
    x=(k&255)-B;y=k>>16;z=(k>>8&255)-B;b=cells[k]
  }
+ if(which===2&&isArrowTrap(b)&&held===ARROW){loadTrap(k);return true}
  if(which===2&&isCart(held)&&isRail(b)){placeWagon(k,held);return true}
  if(which===2&&(isTurnout(b)||b===RAIL&&(held===LEVER||held===TURNOUT))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
    configureTurnout(k,held);return true
@@ -8009,6 +8959,10 @@ function interact(which,finished=null){
    })){toast('Un monstre occupe cet emplacement.',1300);return}
    if(isPiston(id))id+=pistonFacing();
    if(id===TURNOUT)id=turnoutFacing(x,z);
+   if(id===ARROW_TRAP||id===DETECTOR){
+     const out=n[1]===0&&solid(b)?n[0]+n[2]*N:compass[(Math.round(avatar.yaw/(PI/2))%4+4)%4];
+     id=id===DETECTOR?detectorFacing(out):ARROW_TRAP+sides.indexOf(out)
+   }
    if(id===REPEATER)id+=((Math.round(avatar.yaw/(PI/2))%4)+4)%4;
    if(isDoor(id)){
      if(!placeDoor(list,x,y,z,id))return true
@@ -8055,7 +9009,7 @@ function drawBeast(m,t,box,glowEye){
   const {sin,cos,abs,max,min}=Math,c=cos(m.yaw),s=sin(m.yaw);
   const a=m.attack||0,h=m.hurt||0,p=m.phase||0,step=m.stride||0;
   const walk=m.moving?sin(step):0,breath=sin(t*3.1+p),pulse=.5+.5*sin(t*4.6+p);
-  const night=isNight(),red=0xff0814,gleam=0xff5746;
+  const night=isNight()||m.lair&&!exposedToSun(m),red=0xff0814,gleam=0xff5746;
   const redEyes=night||(m.kind===3&&m.provoked>0);
   function halo(x,y,z,r){
     if(redEyes&&glowEye)glowEye(m.x+.01*(c*x+s*z),m.y+.01*y,m.z+.01*(c*z-s*x),c,s,r*.01,.9+.1*pulse)
@@ -8678,7 +9632,7 @@ function resetHunt(health=fullHealth){
   stopHand();
   monsters.length=0;
   shots.length=0;cancelAim();archery.cool=0;archery.kick=swing=-2;
-  Object.assign(hunt,{health,timer:0,blobTimer:0,active:false,damage:0,regen:6,grace:0,cool:0,mark:0,ward:false,target:null});
+  Object.assign(hunt,{health,timer:0,blobTimer:0,caveTimer:0,active:false,damage:0,regen:6,grace:0,cool:0,mark:0,ward:false,target:null});
 }
 function moonDust(m,count=10){
   const b=breeds[m.kind];
@@ -8729,6 +9683,12 @@ function spawnAllowed(x,y,z,height){
   }
   return !nearestTorch({x,y,z})
 }
+function makeMonster(kind,x,y,z,drowned=false){
+  const yaw=Math.atan2(avatar.x-x,avatar.z-z),phase=Math.random()*PI*2;
+  return {kind,x,y,z,yaw,phase,drowned,life:breeds[kind].life,stride:phase,moving:false,attack:0,hurt:0,
+    wait:1.1,wind:0,retreat:0,vy:0,think:1.8+Math.random()*2,heading:yaw,
+    path:[],plan:0,heat:0,aggro:false}
+}
 function spawnMonster(kind,angle){
   const p=avatar,b=breeds[kind],cam=eye();
   const blob=kind===BLOB;
@@ -8749,16 +9709,38 @@ function spawnMonster(kind,angle){
     const y=drowned?ground:floating?ground+.72:ground+1+(kind===2?1.27:0);
     if(y+b.height>=H||!spawnAllowed(x,y,z,b.height)||blocked(x,y,z,b.r,b.height))continue;
     if(monsters.some(m=>(x-m.x)**2+(z-m.z)**2<12))continue;
-    const yaw=Math.atan2(p.x-x,p.z-z),phase=Math.random()*PI*2;
-    const m={kind,x,y,z,yaw,phase,drowned,life:b.life,stride:phase,moving:false,attack:0,hurt:0,
-      wait:1.1,wind:0,retreat:0,vy:0,think:1.8+Math.random()*2,heading:yaw,
-      path:[],plan:0,heat:0,aggro:false};
+    const m=makeMonster(kind,x,y,z,drowned);
     fallback??=m;
     if(i<14&&!sight(cam,x,y+b.height*.6,z))continue;
     fallback=m;break
   }
   if(!fallback)return;
   monsters.push(fallback);moonDust(fallback,9);return fallback
+}
+// Les gardes prennent leur poste pendant l'approche, avant que le joueur
+// n'entre dans la zone des 30 blocs où toute apparition est interdite.
+function populateDepths(){
+  const missing={cave:[ZOMBIE,1,4],mine:[ZOMBIE,4],dungeon:[4,0],gallery:[ZOMBIE,4],shaft:[ZOMBIE,4]};
+  for(const m of monsters)if(m.lair){
+    const list=missing[m.lair],i=list.indexOf(m.kind);
+    if(i>=0)list.splice(i,1)
+  }
+  const n=caveSites.length,start=floor(Math.random()*n);
+  for(let i=0;i<n;i++){
+    const {x,y,z,kind:lair}=caveSites[(start+i)%n];
+    const kind=missing[lair][0];
+    if(kind===undefined)continue;
+    const a=x+.5,c=z+.5,d2=(a-avatar.x)**2+(y-avatar.y)**2+(c-avatar.z)**2;
+    if(d2<minSpawnDistance**2||d2>maxSpawnDistance**2)continue;
+    // Les travaux, la lumière et les wagons peuvent avoir changé la galerie.
+    const b=breeds[kind],k=index(x,y,z);
+    if(!solid(cells[k-L])||burning.has(k-L)||cells[k]||cells[k+L]||
+       !spawnAllowed(a,y,c,b.height)||blocked(a,y,c,b.r,b.height))continue;
+    if(monsters.some(m=>(a-m.x)**2+(y-m.y)**2+(c-m.z)**2<12))continue;
+    const m=makeMonster(kind,a,y,c);
+    if(exposedToSun(m))continue;
+    m.lair=lair;missing[lair].shift();monsters.push(m);moonDust(m,9)
+  }
 }
 // Le rayon de visée s'arrête aux parois, y compris les fenêtres et la glace.
 // Même intersection pour l'observation, les coups et les projectiles.
@@ -8821,6 +9803,15 @@ function stepShots(dt){
     if(p.life<=0||(p.stuck&&!solid(get(floor(p.x),floor(p.y),floor(p.z))))){
       shots.splice(i,1);continue
     }
+    let playerBody=avatar;
+    if(p.plate){
+      const {side,offset,until}=p.plate,now=avatar[side]-p[side];
+      if(now*offset<0&&abs(now-offset)<1.1){
+        // En sprint à basse cadence, le corps peut franchir tout l’axe en une image.
+        playerBody={x:avatar.x,y:avatar.y,z:avatar.z,[side]:p[side]}
+      }else if(abs(now)>radius&&elapsed<until){p.plate.offset=now;continue}
+      p.plate=null
+    }
     // Tester tout le segment parcouru évite de traverser un mur à basse cadence.
     for(let time=dt;time>0&&!p.stuck;){
       const h=min(time,.025);time-=h;
@@ -8828,7 +9819,9 @@ function stepShots(dt){
       const length=speed*h,wall=trace(p,dir,length+1e-6,true);
       let distance=min(length,wall),target=null;
       if(p.enemy){
-        if(world.survival&&hitDistance(p,dir,avatar,distance,{size:radius,height:tall})<distance){
+        const hit=world.survival?hitDistance(p,dir,avatar,distance,{size:radius,height:tall}):Infinity;
+        if(hit<distance){
+          if(detectors.size)detectProjectiles(p,dir,hit);
           shots.splice(i,1);hitPlayer(p.enemy);
           if(paused)return;
           break
@@ -8839,11 +9832,21 @@ function stepShots(dt){
           target=m;distance=d
         }
       }
+      if(p.trap&&world.survival){
+        const d=hitDistance(p,dir,playerBody,distance,{size:radius,height:tall});
+        if(d<distance){target=avatar;distance=d}
+      }
       const prey=!p.enemy&&world.survival&&animalOnRay(p,dir,distance);
+      if(detectors.size)detectProjectiles(p,dir,min(distance,prey?.distance??Infinity));
       if(prey||target){
+        shots.splice(i,1);
         if(prey)fauna.hurt(prey.animal,p.damage);
+        else if(target===avatar){
+          hitPlayer(null,p.damage,true);
+          if(paused)return
+        }else if(p.trap)damageMonster(target,p.damage);
         else hurtTarget(target,p.damage);
-        shots.splice(i,1);break
+        break
       }
       if(wall<=length){p.life=6;p.stuck=true;distance+=.002}
       p.travel+=distance;p.x+=dir[0]*distance;p.y+=dir[1]*distance;p.z+=dir[2]*distance;
@@ -8857,7 +9860,7 @@ function drawShots(){
     // Repère orthonormé aligné sur la vitesse, pointe à l'origine locale.
     const flat=max(1e-8,hypot(p.dx,p.dz)),speed=hypot(flat,p.dy);
     const sx=p.dx/flat,cx=p.dz/flat,sy=p.dy/speed,cy=flat/speed;
-    const length=p.bolt ? .71 : .96,tail=min(length,p.travel-.32);
+    const length=p.bolt ? .71 : .96,tail=min(length,p.travel-(p.trap?0:.32));
     if(tail<=.16)continue;
     function part(start,end,w,h,hex,alpha=0){
       const batch=alpha?soft:live,r=(hex>>16)/255,g=(hex>>8&255)/255,b=(hex&255)/255;
@@ -8869,15 +9872,17 @@ function drawShots(){
     }
     part(0,.066,.055,.055,0xeaf9ff);
     part(.066,.14,.106,.106,0x829aad);
-    part(.14,tail,.044,.044,p.bolt?0x91482d:0xc6894a);
+    if(p.trap)part(.14,tail,.067,.067,0xffc15b);
+    else part(.14,tail,.044,.044,p.bolt?0x91482d:0xc6894a);
     if(tail<length)continue;
-    const color=p.enemy?0xa574ef:p.bolt?0x47daca:0xdf4933;
+    const color=p.enemy?0xa574ef:p.bolt?0x47daca:p.trap?0xff4326:0xdf4933;
     part(tail-.23,tail-.16,.104,.104,0xffefcf);
     part(tail-.16,tail-.045,.17,.036,color);
     part(tail-.16,tail-.045,.036,.17,color);
     if(!p.stuck&&p.travel>tail+.4){
-      const end=min(tail+.96,p.travel-.32);
-      part(tail,end,.027,.027,p.bolt?0x6fffea:0xffe6aa,.42)
+      const end=min(tail+(p.trap?2.45:.96),p.travel-.32);
+      if(p.trap)part(tail,end,.055,.055,0xff9f40,.74);
+      else part(tail,end,.027,.027,p.bolt?0x6fffea:0xffe6aa,.42)
     }
   }
 }
@@ -8939,16 +9944,16 @@ function attackNearby(){
   if(target&&target.distance<=reach)strikeTarget(target);
   else if(hunt.cool<=0){swing=elapsed;hunt.cool=.32}
 }
-function defeat(m){
+function defeat(m,trap=false){
   resetHunt();homePoint();save();
   panel('defeat','Défaite',play);
-  node('p',undefined,'',m?'Tu as succombé à une attaque de '+monsterName(m)+'.':'Tu étais trop près de l’explosion.');
+  node('p',undefined,'',trap?'Un piège à flèches t’a touché.':m?'Tu as succombé à une attaque de '+monsterName(m)+'.':'Tu étais trop près de l’explosion.');
   node('p',undefined,'hint','Tes constructions et ton inventaire sont intacts. Tu seras à l’abri pendant 12 secondes au point de départ.');
   hunt.grace=12;
   button('Réapparaître',play,'yes');
   button('Menu principal',home)
 }
-function hitPlayer(m,power=0){
+function hitPlayer(m,power=0,trap=false){
   if(!world.survival||hunt.grace>0||m&&hunt.damage>0)return;
   const p=world.pack,score=protectionScore(p);
   let damage=m?breeds[m.kind].damage:power;
@@ -8961,7 +9966,7 @@ function hitPlayer(m,power=0){
   }
   hunt.health=max(0,hunt.health-damage);
   hunt.damage=1.15;hunt.regen=6;effect(1,.65,.42);
-  if(!hunt.health)defeat(m)
+  if(!hunt.health)defeat(m,trap)
 }
 
 
@@ -9046,6 +10051,8 @@ function moveBeast(m,dt,dx,dz,d,chasing,retreat){
   }else if(chasing){
     m.heading=Math.atan2(dx,dz);
     if((!m.wind&&(d>(air?1.12:1.28)||spider&&avatar.y>m.y+.95))||m.path.length)speed=b.speed
+  }else if(m.lair==='dungeon'){
+    m.path.length=0
   }else{
     m.think-=dt;
     if(m.think<=0){
@@ -9190,11 +10197,12 @@ function updateBeast(m,dt){
   // garde sa cible dans la lumière, même après le recul d'un coup reçu.
   if(!hostile||distance>maxSpawnDistance)m.aggro=false;
   const lamp=m.aggro?null:nearestTorch(m);
-  if(!m.aggro&&hostile&&distance<29&&!hunt.ward&&!lamp&&!lightAt(m.x,m.y,m.z))m.aggro=true;
+  const visible=(height)=>sight({x:m.x,y:m.y+height,z:m.z},p.x,p.y+.93,p.z);
+  if(!m.aggro&&hostile&&distance<29&&!hunt.ward&&!lamp&&!lightAt(m.x,m.y,m.z)&&
+      (!m.lair||visible(b.height*.5)))m.aggro=true;
   const retreat=m.retreat>0||!!lamp||!m.aggro&&hunt.ward&&d<7;
   const chase=m.aggro&&!retreat;
   if(m.kind===3&&spiderLeap(m,dt,chase,dx,dz,d))return;
-  const visible=(height)=>sight({x:m.x,y:m.y+height,z:m.z},p.x,p.y+.93,p.z);
   const near=chase&&d<1.78&&abs(dy)<1.17&&visible(b.height*.5);
   if(m.kind===5){
     const ready=chase&&d<(m.fuse>0?3.9:2.8)&&abs(dy)<2&&visible(.65);
@@ -9251,7 +10259,7 @@ function stepMonsters(dt){
   hunt.ward=hotbar[selected]===TORCH||world.survival&&lightAt(avatar.x,avatar.y,avatar.z);
   if(night&&!hunt.active){
     hunt.active=true;hunt.timer=12;
-    for(let i=0;i<nightAngles.length;i++)if(!monsters.some(m=>m.kind===i))spawnMonster(i,avatar.yaw+nightAngles[i]);
+    for(let i=0;i<nightAngles.length;i++)if(!monsters.some(m=>!m.lair&&m.kind===i))spawnMonster(i,avatar.yaw+nightAngles[i]);
     if(world.survival){
       tutorialEnd=0;$('#tutorial').style.opacity='0';
       toast(hunt.grace>0?'Tu es à l’abri pendant 12 secondes.':'La nuit tombe. Éclaire ton abri pour éviter les apparitions.',3200)
@@ -9260,15 +10268,18 @@ function stepMonsters(dt){
     hunt.active=false;hunt.timer=0;
     for(let i=monsters.length-1;i>=0;i--){
       const m=monsters[i];
-      if(m.kind===3||m.kind===BLOB||breeds[m.kind].undead)continue;
+      if(m.lair||m.kind===3||m.kind===BLOB||breeds[m.kind].undead)continue;
       moonDust(m);monsters.splice(i,1)
     }
   }
   hunt.timer-=dt;
   if(hunt.timer<=0){
-    if(night&&monsters.length<nightAngles.length)spawnMonster(floor(Math.random()*nightAngles.length),avatar.yaw+(Math.random()-.5)*3.2);
+    if(night&&monsters.filter(m=>!m.lair).length<nightAngles.length)spawnMonster(floor(Math.random()*nightAngles.length),avatar.yaw+(Math.random()-.5)*3.2);
     if(!night&&!monsters.some(m=>m.kind===3))spawnMonster(3,avatar.yaw+.84);
     hunt.timer=monsters.length?12:2
+  }
+  if(world.depths&&(hunt.caveTimer-=dt)<=0){
+    populateDepths();hunt.caveTimer=1
   }
   // Les marais ont leur propre population, indépendante du groupe de nuit.
   if(world.biomes&&biomeAt(avatar.x,avatar.z)===MARSH){
@@ -9292,7 +10303,8 @@ const hearts=$('#hearts'),targetBox=$('#target'),crosshair=$('#cross');
 for(let i=0;i<fullHealth;i++)hearts.append(document.createElement('i'));
 let fighting=false;
 function huntHud(){
-  const fightingMode=world?.survival&&(isHunting()||hunt.health<fullHealth||monsters.some(m=>m.kind===BLOB||m.provoked>0||breeds[m.kind].undead));
+  const fightingMode=world?.survival&&(isHunting()||hunt.health<fullHealth||monsters.some(m=>m.lair?
+    m.aggro||avatar.y+1<reliefGrid[column(floor(avatar.x),floor(avatar.z))]:m.kind===BLOB||m.provoked>0||breeds[m.kind].undead));
   $('#vitals').hidden=!fightingMode;
   if(fightingMode){
     const score=protectionScore(),indicator=$('#armorHud');
@@ -9320,7 +10332,7 @@ function huntHud(){
   crosshair.classList.toggle('close',close&&!!world?.survival);
   const symbol=riding?'■':shooting?'Tir':close||blade||aim?.animal?'⚔':'−';
   if($('#breakBlock').textContent!==symbol)$('#breakBlock').textContent=symbol;
-  const place=$('#addBlock'),action=riding||wagonTarget()?'↔':hit&&(isTurnout(hit.b)||isPanel(hit.b)||isPiston(hit.b)||circuitControl(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')?'↔':held===LIGHTER?'Feu':'+';
+  const place=$('#addBlock'),action=riding||wagonTarget()?'↔':hit&&(isArrowTrap(hit.b)&&held===ARROW||isTurnout(hit.b)||isPanel(hit.b)||isPiston(hit.b)||circuitControl(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')?'↔':held===LIGHTER?'Feu':'+';
   if(place.textContent!==action){
     place.textContent=action;place.setAttribute('aria-label',action==='↔'?'Actionner':held===LIGHTER?'Allumer':'Poser')
   }
@@ -9345,7 +10357,7 @@ function modeField(parent,survival){
   select.selectedIndex=survival?1:0;
   const hint=node('p',parent,'hint');
   function describe(){
-    hint.textContent=select.selectedIndex?'Tu commences avec six troncs. Récolte tes ressources et fabrique tes outils. Le vol est désactivé et les monstres te poursuivent la nuit.':'Les monstres restent pacifiques. Vol et matériaux illimités. Ton sac de Survie est conservé séparément.'
+    hint.textContent=select.selectedIndex?'Récolte tes ressources et fabrique tes outils. Le vol est désactivé. Les monstres chassent la nuit et sous terre.':'Les monstres restent pacifiques. Vol et matériaux illimités. Ton sac de Survie est conservé séparément.'
   }
   describe();select.addEventListener('change',describe);
   return select
@@ -9360,6 +10372,7 @@ function clearKeys(){
  keys.clear();stopHand();drag=false;stick.x=stick.z=0;$('#nub').style.transform=''
 }
 function display(){
+ if(!playing||paused)fuseSound.stop();
  $('#home').hidden=playing;$('#tools').hidden=playing&&!paused||!!dialog&&dialog!=='pause';
  $('#hud').hidden=!playing||paused||clean;$('#overlay').hidden=!dialog;
  if(!dialog)document.activeElement?.blur()
@@ -9404,6 +10417,7 @@ function play(){
  if(!worlds.length)return worldCreate();
  const first=!playing;clean=false;
  playing=true;paused=false;dialog='';clearKeys();display();showStats();huntHud();
+ fuseSound.unlock();fuseSound.update();
  $('#toast').hidden=true;
  if(first){
    const special=(world.survival?'<kbd>R</kbd> Frapper':'<kbd>F</kbd> Vol')+'　 <kbd>C</kbd> Artisanat';
@@ -9480,6 +10494,13 @@ function showAtlas(){
    }
    g.putImageData(img,0,0);
    tracks=selectedBiome<0?[]:fauna.animals.filter(a=>!a.dead&&biomeAt(a.x,a.z)===selectedBiome);
+   // Deux petites arches dorées donnent les entrées, sans révéler la crypte.
+   for(const p of mineEntrances){
+     const x=p.x+B,z=p.z+B;
+     g.fillStyle='#311d28';g.fillRect(x-4,z-3,9,7);
+     g.fillStyle=p.deep?'#ffbf3e':'#fbeace';g.fillRect(x-3,z-2,7,5);
+     g.fillStyle='#311d28';g.fillRect(x-2,z,5,4);g.fillRect(x-1,z-1,3,1)
+   }
    for(const a of tracks){
      const x=floor(a.x)+B,z=floor(a.z)+B;
      g.fillStyle='#351e29';g.fillRect(x-2,z-2,5,5);
@@ -9520,8 +10541,10 @@ function showAtlas(){
      if(d<r2){r2=d;closest=a}
    }
    if(aim)place(point,x+.5,z+.5);
-   name.textContent=closest?animalName(closest):biomes[biomeGrid[column(x,z)]].name;
-   pos.textContent=(aim?'⌖':'▲')+'  X '+(closest?floor(closest.x):x)+'  ·  Z '+(closest?floor(closest.z):z)
+   const entrance=aim&&!closest&&mineEntrances.find(p=>abs(p.x-x)<=4&&abs(p.z-z)<=4);
+   name.textContent=closest?animalName(closest):entrance?(entrance.deep?'Mine de l’Œil':'Mine du Nord'):biomes[biomeGrid[column(x,z)]].name;
+   const target=closest||entrance||{x,z};
+   pos.textContent=(aim?'⌖':'▲')+'  X '+floor(target.x)+'  ·  Z '+floor(target.z)
  }
  function pick(e){
    const rect=sheet.getBoundingClientRect();
@@ -9664,6 +10687,7 @@ function paintCraft(reset=false){
   let help='';
   if(v.tab==='bag')help=drawBag(body);
   else if(v.tab==='loot')help=drawLootGuide(body);
+  else if(v.tab==='treasures')help=drawTreasures(body);
   else if(v.tab==='hero')help=drawCharacter(body);
   else if(v.tab==='chest')help=drawChest(body);
   else if(v.tab==='kiln')help=drawKiln(body);
@@ -10307,12 +11331,35 @@ function drawLootGuide(body){
   }
   return 'En Survie, le butin rejoint ton sac. Sélectionne une ressource pour ouvrir ses recettes.'
 }
+const relics=[CAVE_GEM,MINE_SEAL,VAULT_EYE];
+function drawTreasures(body){
+  const items=world.pack.items;
+  const progress=items[BEACON_RELIC]?'Vision nocturne active':relics.filter(id=>items[id]).length+' / 3 dans le sac';
+  const head=craftHeading(body,'Trésors des profondeurs',world.survival?progress:'Créatif');
+  button('Recette',()=>followRecipe(BEACON_RELIC),'tiny yes',head);
+  const cards=node('div',body,'relicList');
+  for(const id of [...relics,BEACON_RELIC]){
+    const found=world.survival&&items[id],card=node('article',cards,found?'found':'');
+    card.append(blockIcon(id));
+    node('strong',card,'',itemName(id)+(found?' × '+items[id]:''));
+    node('small',card,'',sourceHint(id))
+  }
+  craftHeading(body,'Strates','Profondeur sous le sol naturel');
+  const row=node('div',body,'craftNotice');row.style.flexWrap='wrap';
+  for(const [id,lo,hi] of seams){
+    const depth=hi===Infinity?lo+'+':lo+'–'+hi;
+    const b=button(depth,()=>showCraftMessage(sourceHint(id)),'tiny',row);
+    b.style.margin='0';b.prepend(blockIcon(id));b.title=itemName(id)
+  }
+  return 'Sélectionne un minerai pour connaître sa strate et la pioche nécessaire.'
+}
 function drawBag(body){
   const v=craftView,p=world.pack;
   const title=craftHeading(body,'Case '+(selected+1)+' · '+itemName(hotbar[selected]),world.survival?'Survie':'Créatif');
   if(protectionScore())title.lastChild.textContent='Protection · '+protectionScore()+' %';
   const guide=button('Butins',()=>craftTab('loot',null,-1,true),'tiny',title);
   guide.prepend(blockIcon(FEATHER));guide.firstChild.style.cssText='width:21px;height:21px;margin-right:5px';
+  if(world.abyss)button('Trésors',()=>craftTab('treasures',null,-1,true),'tiny',title);
   const bar=node('div',body);bar.id='choose';
   hotbar.forEach((id,i)=>{
     const b=slot(id,i,()=>{choose(i);v.info=id;v.message='';paintCraft()});
@@ -10367,15 +11414,28 @@ function stationLink(parent,id){
 function drawChest(body){
   const v=craftView,k=v.k=nearStation(CHEST,v.k),p=world.pack;
   if(k===-1){stationLink(body,CHEST);return 'Chaque coffre conserve son propre contenu.'}
+  const contents=k.id===CARGO?k.cargo:p.bins[k]||{};
+  const treasure=relics.find(id=>contents[id]);
+  if(treasure){
+    const strip=node('div',body,'craftNotice');
+    strip.append(blockIcon(treasure));node('b',strip,'',itemName(treasure));
+    button('Trésors',()=>craftTab('treasures',null,-1,true),'tiny',strip)
+  }
   if(!world.survival){
-    node('p',body,'craftNotice','Les coffres conservent les ressources du mode Survie. En Créatif, tu disposes de tout le catalogue.');
+    craftHeading(body,k.id===CARGO?'Wagon-coffre':'Coffre','Aperçu en Créatif');
+    const slots=node('div',body,'craftStrip');slots.style.setProperty('--cols','9');
+    for(const id of craftIds.filter(i=>contents[i])){
+      const b=slot(id,-1,()=>showCraftMessage(itemName(id)+' × '+contents[id]));
+      node('small',b,'stack',String(contents[id]));slots.append(b)
+    }
+    if(!slots.children.length)node('p',body,'hint','Ce coffre est vide.');
     return 'Repasse en Survie pour retrouver tes réserves.'
   }
   const header=craftHeading(body,'Transférer');
   button(v.all?'Pile entière':'Un par un',()=>{v.all=!v.all;paintCraft()},'tiny',header);
   const frame=node('div',body,'craftFrame');
   for(const take of [false,true]){
-    const items=take?(k.id===CARGO?k.cargo:p.bins[k]||{}):p.items;
+    const items=take?contents:p.items;
     const pane=node('div',frame,'craftPanel');
     craftHeading(pane,take?(k.id===CARGO?'Wagon-coffre':'Coffre'):'Sac',take?'Retirer':'Déposer');
     const slots=node('div',pane,'craftStrip');
@@ -10713,6 +11773,30 @@ function redstoneWorkshop(item){
   place(1,1,REDSTONE);place(2,1,REDSTONE);place(3,1,PLATE);
   place(-6,4,BENCH);place(6,4,CHEST)
 }
+// Deux circuits indépendants. Chaque lentille regarde vers le départ.
+function trapWorkshop(item){
+  item.plain=item.biomes=true;
+  item.pose={x:.5,y:17,z:10.5,yaw:0,pitch:-.36,fly:false};
+  item.bar=[DETECTOR,REDSTONE,38,ARROW_TRAP,ARROW,EXPLOSIVE,RED_LAMP,REPEATER,11];
+  item.pack.bar=[...item.bar];
+  item.bar.forEach((b,i)=>item.pack.items[b]=[2,24,4,2,24,2,2,4,24][i]);
+  const place=(x,z,id,y=16)=>{const k=index(x,y,z);item.blocks.push([k,id]);return k};
+  for(let z=-2;z<=8;z++)for(let x=-7;x<=7;x++){
+    const a=abs(x),edge=a===7||z===-2||z===8;
+    const lane=a===3&&z>=1&&z<=4;
+    place(x,z,lane?(x<0?32:40):edge?21:a===5&&z>=0&&z<=4?42:11,15)
+  }
+  for(let x=-4;x<=4;x++)for(let z=9;z<=11;z++)place(x,z,abs(x)===4?14:8);
+  for(const s of [-1,1]){
+    place(3*s,0,detectorFacing(N));
+    place(4*s,0,38);place(4*s,0,RED_LAMP,17);
+    for(let z=0;z<4;z++)place(5*s,z,REDSTONE);
+    for(const z of [-2,8])place(7*s,z,38)
+  }
+  stockTrap(item,place(-5,4,ARROW_TRAP),12);
+  place(0,4,21); // Arrête la flèche avant qu'elle ne traverse le second faisceau.
+  place(5,4,EXPLOSIVE)
+}
 // Deux entrées à essayer dans un monde indépendant, avec les mêmes pièces que dans le catalogue.
 function doorWorkshop(item){
   item.plain=item.biomes=true;
@@ -10871,10 +11955,18 @@ function worldCreate(i){
  if(seed){
    const selectLabel=node('label',undefined,'','Terrain');
    type=node('select');selectLabel.htmlFor=type.id='kind';
-   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes','Atelier ferroviaire'])node('option',type,'',option);
+   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes','Atelier ferroviaire','Expédition souterraine','Atelier des pièges'])node('option',type,'',option);
    seed.placeholder='Aléatoire';
    const detail=node('p',undefined,'hint');
    type.onchange=()=>{
+     if(type.selectedIndex===9){
+       detail.textContent='Traverse la piste bleue pour déclencher un tir ou la piste rouge pour amorcer un explosif. Le détecteur alimente le cuivre, qui allume la lampe et la piste de redstone.';
+       return
+     }
+     if(type.selectedIndex===8){
+       detail.textContent='Départ devant la mine de l’Œil avec une pioche, une épée et des torches. Suis la voie principale jusqu’à l’escalier de la crypte.';
+       return
+     }
      if(type.selectedIndex===7){
        detail.textContent='Le levier du quai commande deux aiguillages. Éteint, il envoie le train sur le viaduc. Allumé, il ouvre la petite boucle derrière la gare. Monte au centre puis démarre au charbon.';
        return
@@ -10891,7 +11983,7 @@ function worldCreate(i){
        detail.textContent='Essaie le levier, le bouton et la plaque. Ils commandent la lampe de gauche et un piston collant. La lampe au sol indique quand la plaque est activée.';
        return
      }
-     detail.textContent=(type.selectedIndex<2?'La graine répartit les 11 biomes. Consulte la carte avec M ou depuis Pause.':'Le terrain classique reprend les reliefs et les forêts de la première version.')+(type.selectedIndex%2?' La prairie centrale est libre pour construire.':'')
+     detail.textContent=(type.selectedIndex<2?'La graine répartit les 11 biomes. Les arches sur la carte (M) marquent les anciennes mines.':'Vallée classique avec cavernes et mines. Entrée principale en X '+(type.selectedIndex===2?19:48)+', Z 13.')+(type.selectedIndex%2?' La prairie centrale est libre pour construire.':'')
    };
    type.onchange();
    mode=modeField(undefined,false)
@@ -10902,12 +11994,34 @@ function worldCreate(i){
    let value=seed.value.trim();
    let id=!value?floor(Math.random()*1e8):/^-?\d+$/.test(value)?Number(value)|0:[...value].reduce((k,g)=>Math.imul(k,31)+g.codePointAt(0)|0,17);
    let item=fresh(name.value.trim(),id);item.plain=type.selectedIndex%2===1;item.biomes=type.selectedIndex<2;item.survival=mode.selectedIndex===1;
+   const expedition=type.selectedIndex===8;
+   item.abyss=item.depths=type.selectedIndex<4||expedition;
+   if(expedition){
+     item.biomes=true;fitLodgeDoor(item);
+     Object.assign(item.pack.items,{124:1,127:1,[TORCH]:12,109:3});
+     item.pack.bar=[TORCH,127,124,109,5,0,0,0,0];
+     item.bar=[TORCH,127,124,RAIL,CART,LEVER,TURNOUT,5,19]
+   }
    if(type.selectedIndex===0||type.selectedIndex===2)fitLodgeDoor(item);
    if(type.selectedIndex===4)redstoneWorkshop(item);
    if(type.selectedIndex===5)doorWorkshop(item);
    if(type.selectedIndex===6)hatchWorkshop(item);
    if(type.selectedIndex===7)railWorkshop(item);
-   worlds.push(item);loadWorld(worlds.length-1);save();play();
+   if(type.selectedIndex===9)trapWorkshop(item);
+   worlds.push(item);loadWorld(worlds.length-1);
+   if(expedition){
+     const p=mineEntrances[0];
+     Object.assign(avatar,{x:p.x+.5,y:p.y,z:p.z+6.5,yaw:0,pitch:-.13,fly:false})
+   }
+   save();play();
+   if(type.selectedIndex===9){
+     $('#tutorial').textContent='La piste bleue déclenche une flèche. La rouge amorce un explosif, recule vite ! Vise une lentille pour voir les cases surveillées.';
+     tutorialEnd=performance.now()+10500;$('#tutorial').style.opacity='1'
+   }
+   if(expedition){
+     $('#tutorial').textContent='Descends vers les rails. Laisse le levier éteint pour rejoindre la crypte. La voie secondaire mène au wagon-coffre.';
+     tutorialEnd=performance.now()+10500;$('#tutorial').style.opacity='1'
+   }
    if(type.selectedIndex===7){
      $('#tutorial').textContent=(fine?'Clic droit':'Touche ↔')+' sur le levier pour choisir la boucle. Monte dans le wagon central, puis démarre avec le charbon.';
      tutorialEnd=performance.now()+12000;$('#tutorial').style.opacity='1'
@@ -11073,7 +12187,7 @@ window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyR')relea
 function loseFocus(){clearKeys();if(playing&&!paused)pause()}
 window.addEventListener('blur',loseFocus);
 document.addEventListener('visibilitychange',()=>{kilnClock=0;if(document.hidden)loseFocus()});
-window.addEventListener('pagehide',save);
+window.addEventListener('pagehide',()=>{fuseSound.stop();save()});
 const joystick=$('#stick');
 let stickPointer=null;
 function touchMove(e){
@@ -11102,6 +12216,23 @@ scene.addEventListener('webglcontextrestored',()=>location.reload());
 remember();soundIcon();loadWorld(current);home();
 if(saveError)toast('Sauvegarde locale indisponible. Exporte tes mondes pour les conserver.',4800);
 let lastFrame=0,lastStats=0;
+// À faible cadence, synchroniser les passages dans les faisceaux et le vol
+// des flèches. Un seul recalcul des maillages suffit pour l'image entière.
+function stepSimulation(delta){
+  const ticks=detectors.size?max(1,Math.ceil(delta*30)):1,dt=delta/ticks;
+  for(let n=0;n<ticks&&!paused;n++){
+    elapsed+=dt;
+    stepPistons();
+    stepDoors();
+    const steps=max(1,Math.ceil(dt*100));
+    for(let i=0;i<steps;i++){stepTrains(dt/steps);simulate(dt/steps)}
+    stepCircuits(dt);
+    stepFluids(dt,n===ticks-1);
+    fauna.step(dt,eye(),elapsed);
+    stepMonsters(dt);
+    if(!paused)stepShots(dt)
+  }
+}
 function frame(now){
  requestAnimationFrame(frame);
  syncKilnClock();
@@ -11110,17 +12241,9 @@ function frame(now){
  if(!playing&&now-lastFrame<32)return;
  stamp=scene.width+scene.height*10000;
  const delta=lastFrame?min(.4,(now-lastFrame)/1000):0,dt=min(.12,delta);lastFrame=now;
- if(!paused)elapsed+=dt;
+  if(!playing&&!paused)elapsed+=dt;
  if(playing&&!paused){
-   stepPistons();
-   stepDoors();
-   let steps=max(1,Math.ceil(dt*100));
-   for(let i=0;i<steps;i++){stepTrains(dt/steps);simulate(dt/steps)}
-   stepCircuits(dt);
-   stepFluids(dt);
-   fauna.step(dt,eye(),elapsed);
-   stepMonsters(dt);
-   if(!paused)stepShots(dt);
+   stepSimulation(dt);
    if(!mining&&hand!==null&&now>=nextHand){if(interact(hand))hand=null;nextHand=now+165}
    huntHud();
    hit=paused?null:riding?onboardControl():wagonTarget()||hunt.target||ranged(hotbar[selected])||toolType(hotbar[selected])===3?null:trace();

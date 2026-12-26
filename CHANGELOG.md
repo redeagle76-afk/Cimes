@@ -1,5 +1,57 @@
 # Notes de version de Cimes
 
+## v0.51.0 — Sous les Cimes
+
+### Expédition souterraine
+
+Dans **Mes mondes → Créer un monde**, choisis **Expédition souterraine** pour commencer devant la mine de l’Œil. Tu disposes d’une épée, d’une pioche et de torches. En Survie, tu emportes aussi trois bandages.
+
+Les nouveaux mondes avec chalet ou prairie contiennent également deux mines. Sur la carte des biomes (**M**), l’arche dorée indique la mine de l’Œil et l’arche claire la mine du Nord. Sur les terrains classiques sans carte, cherche la première entrée en **X 19, Z 13** avec chalet ou **X 48, Z 13** en prairie plane.
+
+### Au fil des rails
+
+- **Cavernes** — Prends le passage entre les lanternes extérieures. Les grottes, les mines, les puits et les cryptes sont plongés dans le noir, même à midi. Tiens une torche ou pose des sources de lumière pour explorer. Les yeux rouges des monstres restent visibles. Les monstres peuvent apparaître dans l’obscurité à partir de 30 blocs du joueur. En Créatif, ils restent pacifiques.
+- **Mines abandonnées** — Monte dans le wagon et avance avec **Z**, **W** ou le stick. À l’aiguillage, le levier éteint laisse la voie principale ouverte. Active-le pour explorer la galerie du wagon-coffre. En Survie, tu peux y récupérer du charbon, des rails, des torches et du fer.
+- **Grand puits** — Au terminus de chaque mine, quitte le wagon avec **Maj** ou **↓**. Passe entre les piliers bleus. Depuis la voie à Y 62, rejoins le puits à Y 58. Quatre volées de quatorze marches mènent au donjon à **Y 2**. À mi-chemin, un coffre contient du ravitaillement.
+
+### Les six strates
+
+La flèche ↓ indique la profondeur sous le sol naturel de la colonne. Cette profondeur varie avec le relief. La coordonnée Y indique la hauteur par rapport au fond du monde.
+
+| Strate | Profondeur en blocs | Ressource | Pioche minimale |
+|---|---:|---|---|
+| Sol | 0 à 5 | Terre, sable ou roche | Bois pour la roche |
+| Houillère | 6 à 14 | Charbon | Bois |
+| Roche cuivrée | 15 à 26 | Cuivre | Pierre |
+| Roche ferrugineuse | 27 à 39 | Fer | Pierre |
+| Failles rouges | 40 à 51 | Redstone | Pierre |
+| Abysses | 52 à 61 | Cristal | Cuivre |
+| Abysses | 62 et plus | Obsidienne | Cristal |
+
+### Les trois reliques
+
+Dans une nouvelle vallée, prairie ou expédition souterraine, ouvre **Inventaire → Trésors** pour suivre ta collecte et retrouver les profondeurs des filons. Les ateliers et les anciens mondes conservent leur terrain et leur inventaire habituels.
+
+1. La **Géode d’azur** repose dans le coffre de la niche bleue, dans la caverne avant les rails.
+2. Le **Sceau des mineurs** se trouve dans le wagon-coffre sur la branche secondaire.
+3. L’**Œil de la crypte** est gardé au fond de chaque donjon. Le coffre contient aussi une pioche ou une épée en cristal.
+
+À l’établi, aligne la géode, l’œil et le sceau sur la rangée centrale. Place une corde au-dessus de l’œil et un lingot de cuivre en dessous. En Survie, le **Talisman des Cimes** améliore la vision dans le noir tant qu’il reste dans le sac. Il ne repousse pas les monstres.
+
+### Pièges et détection
+
+- Dans chaque crypte, une plaque arme un explosif et une autre déclenche un tir. Contourne les plaques ou démonte-les avant de marcher dessus. Les monstres peuvent aussi les déclencher.
+- La **mèche** grésille pendant quatre secondes, sans jauge ni compte à rebours à l’écran. Le son indique la direction et la proximité de l’explosif. L’eau éteint la mèche. Les monstres explosifs conservent leur propre indicateur.
+- Le **piège à flèches** tire une fois par impulsion de redstone. Sur un mur, il tire vers l’extérieur. Au sol, il suit la direction du regard à la pose. Si un ancien piège affiche « Sortie bloquée », dégage sa face ou repose-le. En Survie, utilise des flèches sur le piège pour le charger, jusqu’à 64. Les pièges des donjons commencent avec 12 flèches. À l’établi, entoure un arc de sept roches et place une poudre de redstone juste sous l’arc.
+- Le **détecteur de présence** surveille les **4 cases devant sa lentille**, sur une seule rangée à sa hauteur. Un obstacle coupe le faisceau. Le joueur, les animaux, les monstres, les wagons, les projectiles en vol et les blocs en mouvement peuvent le déclencher.
+- Pose-le au sol en regardant dans la direction à surveiller. Vise-le pour voir les cases couvertes, puis utilise le **clic droit** ou **↔** pour le tourner d’un quart de tour. L’orientation est sauvegardée. Les anciens détecteurs sont orientés vers l’est à la première ouverture.
+- Les **six faces** alimentent simultanément les blocs conducteurs et les mécanismes au contact, même au-dessus et en dessous. Le signal de niveau 15 persiste pendant toute la présence et 0,6 seconde après le départ. Tu peux relier la poudre de redstone au détecteur ou à un bloc conducteur voisin, puis la faire courir jusqu’au piège de ton choix.
+- Dans **Mes mondes → Créer un monde → Atelier des pièges**, la piste bleue déclenche une flèche et la rouge amorce un explosif. Chaque détecteur alimente un bloc de cuivre, une lampe au-dessus et un fil de redstone qui rejoint le piège.
+- Dans les nouvelles cryptes, un détecteur surveille un côté de l’entrée. Coupe le fil de redstone pour désarmer le piège à flèches ou emprunte le passage central.
+- Pour fabriquer le détecteur, place un éclat de cristal en haut au centre de l’établi, une poudre de redstone entre deux lingots de cuivre au milieu et trois roches en bas.
+
+Les mondes déjà enregistrés et les terrains d’atelier conservent leur relief. Les wagons déplacés, les rails démontés et les coffres vidés restent dans leur dernier état après sauvegarde et réouverture.
+
 ## v0.50.0 — Un train pour les Cimes
 
 ### Premier départ
