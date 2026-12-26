@@ -2,6 +2,17 @@
 
 ## v0.53.0 — Les entonnoirs, du coffre au wagon
 
+### Essayer les quatre montages
+
+Choisis **Mes mondes → Atelier des entonnoirs → Créer et jouer**. La Survie est présélectionnée. Tu as déjà une pioche, du charbon et les matériaux pour fabriquer un entonnoir. Ouvre **Pause → Guide de l’atelier** pour retrouver les essais en jeu.
+
+- **À gauche**, mine le bloc de minerai rouge avec la pioche de la case 1. Les quatre poudres tombent dans la cuve et rejoignent le coffre. Le coffre près de l’établi contient des blocs pour recommencer.
+- **Au centre**, coupe le levier pour transférer le bois. Rallume-le pour interrompre le prélèvement.
+- **À droite**, le four reçoit du minerai et du charbon. Récupère les lingots dans le coffre du bas.
+- **Derrière les postes**, prends le charbon de la case 2 et utilise la locomotive verte. Les trois wagons-coffres chargent des lingots à droite et les livrent dans le coffre sous la voie à gauche.
+
+Tu peux aussi passer par **Créer un monde → Terrain → Atelier des entonnoirs** pour choisir ta graine, ou par **Mes mondes → Importer** pour ouvrir la sauvegarde JSON jointe à cette version. Tes autres mondes restent inchangés.
+
 ### Fabriquer un entonnoir
 
 Ouvre **Recettes → Ateliers** près d’un établi et cherche **Entonnoir**. Il te faut cinq lingots de fer et un coffre. Garde un second coffre pour recevoir le butin.

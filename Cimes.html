@@ -8013,6 +8013,7 @@ function validWorld(obj){
  // Les anciennes sauvegardes peuvent déjà avoir des constructions à cet endroit.
  w.hamlet=w.abyss&&obj.hamlet===true;
  w.villageStart=w.hamlet&&obj.villageStart===true;
+  if(obj.hopperWorkshop===true)w.hopperWorkshop=true;
  if(w.hamlet){
    w.trade=readTrade(obj.trade);
    if(Array.isArray(obj.dismantled))w.dismantled=obj.dismantled.slice(0,12000).filter(Number.isSafeInteger);
@@ -12435,7 +12436,11 @@ function play(){
    const dig=world.survival?'Maintenir pour récolter':'Casser';
    $('#tutorial').innerHTML=fine?'<kbd>ZQSD</kbd> ou <kbd>WASD</kbd> Se déplacer　 <kbd>Espace</kbd> Sauter　 '+special+'　 <kbd>E</kbd> Inventaire<br>Clic gauche · '+dig+'　 Clic droit · Poser　 <kbd>I</kbd> Personnage　 <kbd>V</kbd> Vue　 <kbd>Échap</kbd> Pause':'Glisse pour regarder · − '+dig+' · + Poser · ↑ Sauter · ••• Inventaire';
    tutorialEnd=performance.now()+(fine?10500:6200);
-   if(riding)wagonHelp(trainOf(riding));
+    if(riding)wagonHelp(trainOf(riding));
+    else if(world.hopperWorkshop){
+      $('#tutorial').textContent=world.survival?'Mine le minerai rouge à gauche, puis coupe le levier central. Pause → Guide de l’atelier':'Passe en Survie dans les options pour activer les entonnoirs. Pause → Guide de l’atelier';
+      tutorialEnd=performance.now()+14000
+    }
    effect(0,1.3,.44)
  }
  $('#tutorial').style.opacity=tutorialEnd>performance.now()?'1':'0';
@@ -12446,6 +12451,7 @@ function pause(){
  panel('pause','Pause',play);save();
  node('p',undefined,'hint',world.name+(world.survival?' · Survie':' · Créatif')+(saveError?' · Sauvegarde indisponible':' · Partie sauvegardée'));
  button('Reprendre',play,'yes');
+ if(world.hopperWorkshop)button('Guide de l’atelier',hopperGuide);
  if(world.biomes)button('Carte des biomes',showAtlas);
  button('Inventaire',inventory);
  button('Artisanat',()=>openCraft());
@@ -14044,6 +14050,7 @@ function worldSelect(){
  panel('worlds','Mes mondes',home,true);
  const row=node('div',undefined,'row buttons');
  button('Créer un monde',worldCreate,'yes',row);button('Importer',importWorld,'',row);
+ button('Atelier des entonnoirs',()=>worldCreate(undefined,true),'tiny');
  if(!worlds.length){
    node('p',undefined,'hint','Aucun monde enregistré. Crée un monde ou importe une sauvegarde pour jouer.');
    return
@@ -14259,7 +14266,67 @@ function railWorkshop(item){
     id,k:index(8-i,16,21),t:.5,dir:1,fuel:0,cargo:id===CARGO?{5:8}:undefined
   })))]
 }
-function worldCreate(i){
+function hopperGuide(){
+  panel('hopperGuide','Atelier des entonnoirs',resumePause,true);
+  node('p',undefined,'hint','Depuis le point de départ, regarde les trois postes devant toi. Les transferts fonctionnent en Survie.');
+  for(const [id,title,help] of [
+    [RED_ORE,'Gauche · Ramassage','Mine le minerai rouge avec la pioche de la case 1. Ouvre le coffre sous la cuve pour retrouver les quatre poudres. Le coffre près de l’établi contient des blocs pour recommencer.'],
+    [LEVER,'Centre · Transfert','Éteins le levier pour envoyer les troncs du coffre du haut vers celui de droite. Rallume-le pour suspendre le prélèvement.'],
+    [KILN,'Droite · Cuisson','Le minerai arrive par le haut et le charbon par le côté. Ouvre le four pour suivre la cuisson ou le coffre du bas pour prendre les lingots.'],
+    [CARGO,'Derrière les postes · Train','Prends le charbon de la case 2 et utilise la locomotive verte. Les trois wagons-coffres chargent à droite et livrent à gauche. Le coffre d’arrivée est sous la voie.'],
+    [HOPPER,'À toi de construire','Le sac contient cinq lingots de fer et un coffre pour la recette à l’établi. Ouvre un entonnoir les mains vides pour changer sa sortie.']
+  ]){
+    const row=node('div',undefined,'goods');row.append(blockIcon(id));
+    const info=node('div',row);node('b',info,'',title);node('p',info,'hint',help)
+  }
+  button('Reprendre',play,'yes')
+}
+function hopperWorkshop(item){
+  item.plain=item.biomes=item.hopperWorkshop=true;
+  item.clock=9.5;item.pose={x:7.5,y:17,z:28.5,yaw:0,pitch:-.19,fly:false};
+  item.bar=[132,COAL,HOPPER,CHEST,RAIL,CARGO,LEVER,REDSTONE,KILN];
+  item.pack.bar=[...item.bar];item.pack.bar[8]=0;
+  Object.assign(item.pack.items,{132:1,[COAL]:8,[HOPPER]:6,[CHEST]:3,[RAIL]:12,[CARGO]:2,
+    [LEVER]:3,[REDSTONE]:12,[KILN]:1,[IRON_INGOT]:5});
+  const scene=new Map(),at=(x,h,z)=>index(7+x,16+h,21+z);
+  function putBlock(x,h,z,id,stock){
+    const k=at(x,h,z);scene.set(k,id);
+    if(stock)item.pack.bins[k]=stock
+  }
+  // Un quai ouvert, sans mécanisme caché. Les réserves sont de vrais coffres.
+  for(let x=-8;x<=8;x++)for(let z=-4;z<=8;z++){
+    const edge=abs(x)===8||z===8||z===-4;
+    const pad=z>=-1&&z<=1&&abs(x)<=6&&abs(x)!==2;
+    putBlock(x,-1,z,edge?21:pad?32:abs(x)===2?14:8);
+    if(z>=5&&abs(x)<=3)putBlock(x,0,z,z===5?14:8)
+  }
+  for(const x of [-8,8])for(const z of [-3,3,7]){
+    putBlock(x,0,z,11);putBlock(x,1,z,5);putBlock(x,2,z,19)
+  }
+  const east=HOPPER+1+sides.indexOf(1);
+  putBlock(-6,0,0,BENCH);putBlock(-7,0,0,CHEST,{[RED_ORE]:12,[IRON_ORE]:24,[COAL]:12});
+  putBlock(-4,0,0,CHEST);putBlock(-4,1,0,HOPPER);putBlock(-4,2,0,RED_ORE);
+  putBlock(-1,1,0,CHEST,{5:48});putBlock(-1,0,0,east);putBlock(0,0,0,east);
+  putBlock(1,0,0,CHEST);putBlock(-1,0,1,LEVER_ON);putBlock(-2,-1,1,RED_LAMP);
+  putBlock(4,0,0,east);putBlock(5,0,0,CHEST);putBlock(4,1,0,KILN);
+  putBlock(4,2,0,HOPPER);putBlock(4,3,0,CHEST,{[IRON_ORE]:32});
+  putBlock(3,0,0,11);putBlock(3,1,0,east);putBlock(3,2,0,CHEST,{[COAL]:8});
+  // La voie surélevée laisse le coffre de livraison accessible depuis le sol.
+  for(let x=-10;x<=10;x++)for(let z=-14;z<=-5;z++){
+    if(abs(x)!==10&&z!==-14&&z!==-5)continue;
+    if(x%4===0||abs(x)===10&&z%3===0)putBlock(x,0,z,11);
+    putBlock(x,1,z,14);putBlock(x,2,z,RAIL)
+  }
+  putBlock(-5,1,-5,HOPPER);putBlock(-5,0,-5,CHEST);
+  putBlock(5,4,-5,HOPPER);putBlock(5,5,-5,CHEST,{[IRON_INGOT]:48});
+  for(let h=0;h<=5;h++)putBlock(5,h,-6,h>3?14:5);
+  for(const x of [-8,8])for(let h=0;h<=3;h++)putBlock(x,h,-6,h===3?19:11);
+  item.blocks=Array.from(scene);
+  item.trains=[newTrain([ENGINE,CARGO,CARGO,CARGO].map((id,i)=>({
+    id,k:at(2-i,2,-5),dir:1,t:.5,fuel:0,cargo:id===CARGO?{}:undefined
+  })))]
+}
+function worldCreate(i,workshop=false){
  const rename=Number.isInteger(i);
  panel('create',rename?'Renommer':'Nouveau monde',worldSelect);
  const field=(title,value)=>{
@@ -14271,10 +14338,18 @@ function worldCreate(i){
  if(seed){
    const selectLabel=node('label',undefined,'','Terrain');
    type=node('select');selectLabel.htmlFor=type.id='kind';
-   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes','Atelier ferroviaire','Expédition souterraine','Atelier des pièges','Hameau du Moulin'])node('option',type,'',option);
+   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes','Atelier ferroviaire','Expédition souterraine','Atelier des pièges','Hameau du Moulin','Atelier des entonnoirs'])node('option',type,'',option);
    seed.placeholder='Aléatoire';
    const detail=node('p',undefined,'hint');
+   const defaultName=name.value;
    type.onchange=()=>{
+     if(type.selectedIndex===11){
+       if(name.value===defaultName)name.value='Atelier des entonnoirs';
+       mode.selectedIndex=1;mode.dispatchEvent(new Event('change'));
+       detail.textContent='En Survie, teste le ramassage, les transferts par levier, la cuisson et le train. Les coffres sont remplis et la pioche est prête. Retrouve le guide dans Pause.';
+       return
+     }
+     if(name.value==='Atelier des entonnoirs')name.value=defaultName;
      if(type.selectedIndex===10){
        detail.textContent='Traverse le pont pour rejoindre les six villageois. Troque tes ressources au marché, récolte le blé et les pommes, puis suis les habitants jusqu’à leurs ateliers.';
        return
@@ -14305,8 +14380,9 @@ function worldCreate(i){
      }
      detail.textContent=(type.selectedIndex<2?'La carte (M) indique le hameau au sud et les anciennes mines.':'Hameau en X 0, Z 72. Entrée de la mine en X '+(type.selectedIndex===2?19:48)+', Z 13.')+(type.selectedIndex%2?' La prairie centrale est libre pour construire.':'')
    };
-   type.onchange();
-   mode=modeField(undefined,false)
+   mode=modeField(undefined,false);
+   if(workshop)type.selectedIndex=11;
+   type.onchange()
  }
  const ok=button(rename?'Enregistrer':'Créer et jouer',()=>{
    if(!name.value.trim()){name.focus();return}
@@ -14335,6 +14411,7 @@ function worldCreate(i){
    if(type.selectedIndex===6)hatchWorkshop(item);
    if(type.selectedIndex===7)railWorkshop(item);
    if(type.selectedIndex===9)trapWorkshop(item);
+   if(type.selectedIndex===11)hopperWorkshop(item);
    worlds.push(item);loadWorld(worlds.length-1);
    if(expedition){
      const p=mineEntrances[0];

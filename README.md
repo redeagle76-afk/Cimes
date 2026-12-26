@@ -12,13 +12,17 @@ Pour jouer hors ligne, ouvre le fichier téléchargé dans ton navigateur. Tes m
 
 ## [v0.53.0 — Les entonnoirs, du coffre au wagon](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.53.0)
 
-En **Survie**, fabrique un entonnoir à l’établi avec **cinq lingots de fer et un coffre**. Pose-le sur le dessus ou un côté d’un autre coffre pour y envoyer le butin qui tombe dans la cuve.
+Choisis **Mes mondes → Atelier des entonnoirs → Créer et jouer**. La Survie est présélectionnée. Tu as déjà une pioche, du charbon et les matériaux pour fabriquer un entonnoir. Ouvre **Pause → Guide de l’atelier** pour retrouver les essais en jeu.
+
+[Télécharger le monde d’essai (JSON)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Atelier-des-entonnoirs.json) · [Aperçu de l’atelier](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Atelier-des-entonnoirs.png)
+
+À gauche, mine le bloc de minerai rouge et regarde dans le coffre sous la cuve. Au centre, coupe le levier pour lancer le transfert de bois. À droite, le four produit des lingots. Derrière les postes, utilise le charbon de la case 2 sur la locomotive verte pour lancer les trois wagons-coffres.
 
 - **Stockage** — Sous un coffre, l’entonnoir prélève les objets un par un. Ouvre-le les mains vides pour régler sa sortie. Un signal de redstone suspend les transferts.
 - **Cuisson** — Alimente le four en matières par le dessus et en combustible par le côté. Un troisième entonnoir sous le four récupère les produits finis.
 - **Transport** — Vise le dessus du rail avec un entonnoir pour charger les wagons-coffres. Pour les vider, pose le rail sur un entonnoir. Chaque wagon peut échanger un objet au passage, même à pleine vitesse.
 
-Pour essayer le circuit, crée un nouvel **Atelier ferroviaire** en **Survie**. Laisse le levier éteint, monte dans le wagon central et démarre au charbon. La rame charge un bloc de roche à droite du quai et le livre à gauche après le passage sur le viaduc.
+Pour construire ton propre circuit, fabrique un entonnoir à l’établi avec **cinq lingots de fer et un coffre**. Pour rejouer le monde téléchargé, choisis **Mes mondes → Importer** et sélectionne le fichier JSON.
 
 [Du minerai au coffre (vidéo, 9 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Entonnoir.mp4) · [Montage du four automatique (image)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Four-automatique.png) · [Trois wagons en mouvement (vidéo au ralenti, 10 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Wagons-Entonnoirs.mp4)
 
