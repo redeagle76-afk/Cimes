@@ -1,5 +1,54 @@
 # Notes de version de Cimes
 
+## v0.52.0 — Le Hameau du Moulin
+
+### Rendez-vous au marché
+
+Dans **Mes mondes → Créer un monde**, choisis **Hameau du Moulin**. Il est 11 h 30 et les six habitants sont sur la place. Traverse le pont et fais un **clic droit** sur un villageois ou touche **↔** sur écran tactile. Pour ton premier troc en Survie, Lise te propose un ragoût du trappeur contre trois des six épis de blé que tu emportes.
+
+Le hameau se trouve aussi en **X 0, Z 72** dans les nouveaux mondes avec chalet, prairie ou expédition souterraine. Sur les cartes des biomes (**M**), sélectionne le hameau pour le repérer. Les anciens mondes et les terrains d’atelier conservent leur paysage.
+
+### Du moulin à la forge
+
+- Lise la fermière, Basile le forgeron, Alma l’herboriste, Noé le pêcheur, Inès la mineuse et Marcel le marchand ont chacun leur maison, leur tenue et leurs outils.
+- La roue du moulin tourne au bord de l’eau. Les chemins relient le ponton, les champs, le verger et les ateliers à la fontaine du marché.
+- Les habitants travaillent dès 6 h. Ils se retrouvent sur la place de 11 h à 14 h puis de 17 h à 19 h. À la nuit tombée, en cas d’incendie ou à l’approche d’un monstre hostile, ils se réfugient chez eux.
+- Ils ouvrent et referment les portes en bois, actionnent les plaques de pression et déclenchent les détecteurs de présence. Les wagons s’arrêtent devant eux.
+
+### Récoltes et échanges
+
+- Chaque habitant propose trois échanges, soit **18 offres**. En Survie, les stocks sont limités et sauvegardés par monde. En Créatif, tu peux prendre les articles gratuitement.
+- Fais un clic droit ou touche **↔** sur les épis mûrs ou les feuilles portant des pommes pour récolter sans casser le plant. Une pomme rend un cœur.
+- Quand le cycle jour-nuit est actif, les récoltes laissées en place repoussent et les étals se remplissent à **6 h**.
+
+### Les habitants se défendent
+
+- En Survie, un villageois que tu frappes ou touches avec un projectile appelle les cinq autres à la rescousse. Ils te poursuivent dans le hameau. Si tu sors du village, ils se regroupent sur le lieu de l’attaque. Ils ne t’accusent ni d’un tir manqué ni des tirs d’un squelette ou d’un piège.
+- **Lise** décoche une flèche à l’arc jusqu’à **14 blocs**. Elle inflige un cœur de dégâts sans armure. **Marcel** recharge son arbalète plus lentement, mais ses carreaux portent jusqu’à **18 blocs** et infligent deux cœurs.
+- Les tireurs cherchent une ligne de tir dégagée. Si un voisin s’interpose, ils baissent leur arme et cherchent un autre angle. Tu peux esquiver leurs projectiles ou t’abriter derrière un mur. À moins de trois blocs, ils passent au corps à corps.
+- Si tu casses un bloc d’origine d’une maison, son propriétaire te poursuit. La jauge de minage t’avertit avant la casse. Ouvrir une porte ou retirer un bloc que tu as posé reste sans conséquence.
+- Chaque maison a un coffre privé. Les cases rouges contiennent les biens de l’habitant. Si tu y prends un objet, les villageois qui voient le vol t’attaquent. Ouvrir le coffre, y déposer tes affaires et les reprendre ne déclenche aucune hostilité.
+- Un habitant en colère refuse de commercer et peut te frapper au corps à corps. Tu peux esquiver le coup ou refermer une porte. La colère dure **30 secondes de jeu** après la dernière infraction et cesse si tu es vaincu. Elle est sauvegardée avec le monde.
+- Les échanges, le blé des champs et les pommes du verger restent accessibles sans risque. En Créatif, les habitants restent pacifiques.
+
+### Le hameau face aux monstres
+
+- En Survie, les monstres de surface peuvent prendre les habitants pour cibles. Une porte fermée arrête les coups et les flèches. Les araignées restent pacifiques en journée tant que tu ne les provoques pas.
+- Quand **Hameau attaqué** apparaît, les villageois se portent secours. Lise et Marcel couvrent leurs voisins à distance et les autres combattent au contact. Tu peux détourner un monstre en le frappant. Les tirs de défense destinés aux monstres ne te blessent pas.
+- Chaque habitant a **six cœurs**. Vise un combattant pour voir sa santé. Il récupère après le combat. À zéro cœur, il se repose chez lui sous une croix verte pendant **30 secondes de jeu**, puis reprend ses activités. Les échanges reprennent quand il est rétabli et hors de combat.
+- La santé et le temps de repos sont sauvegardés.
+
+### Butin au sol
+
+- En Survie, les animaux et les monstres laissent leurs objets là où ils meurent. Tu peux aussi récupérer le butin après un combat entre villageois et monstres ou le déclenchement d’un piège.
+- Passe à moins de **1,25 bloc** des objets pour les ramasser automatiquement. Un mur ou une porte fermée empêche le ramassage.
+- Un animal qui meurt en feu laisse sa viande ou son poisson déjà grillé. La laine, le cuir et les autres ressources restent intacts.
+- Quand tu casses un bloc, ses ressources tombent au sol. Les blocs pleins tournent sur place en miniature. Un minerai de redstone laisse **4 poudres**, et une porte donne un seul objet, quelle que soit la moitié visée.
+- Les fixations se détachent de leur support. Un coffre cassé laisse son contenu, un piège ses flèches et un four les matières encore à cuire et le combustible intact. La récolte au clic droit et les seaux fonctionnent comme avant.
+- Les objets tombent si tu retires le bloc qui les soutient. Ils activent les détecteurs de présence et restent disponibles **5 minutes de jeu en Survie**. Sauvegarder et quitter conserve le temps restant. Le monde garde les **512 lots** les plus récents.
+- Quand tu ramasses plusieurs lots à la suite, une seule notification récapitule les quantités reçues.
+- Le minerai de fer a retrouvé sa texture rocheuse veinée de beige. Il partageait par erreur la texture du piège à flèches.
+
 ## v0.51.0 — Sous les Cimes
 
 ### Expédition souterraine

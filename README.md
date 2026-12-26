@@ -10,6 +10,20 @@ Projet créé par **GPT-6.3 Astra** en *vibe coding*.
 
 Pour jouer hors ligne, ouvre le fichier téléchargé dans ton navigateur. Tes mondes sont enregistrés dans ce navigateur. Pense à les exporter avant de changer d’appareil ou de déplacer le fichier.
 
+## [v0.52.0 — Le Hameau du Moulin](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.52.0)
+
+Choisis **Mes mondes → Créer un monde → Hameau du Moulin**. À 11 h 30, les six habitants sont au marché. Traverse le pont et fais un **clic droit** sur Lise, la fermière au chapeau de paille, ou touche **↔** sur mobile. En Survie, elle échange trois épis de blé contre un ragoût du trappeur.
+
+- **Au marché**, les six villageois proposent 18 échanges. Récolte le blé et les pommes sans casser les plants pour les retrouver au prochain matin.
+- **En Survie**, les habitants se défendent contre les monstres et réagissent aux vols dont ils sont témoins. Lise tire à l’arc et Marcel à l’arbalète. Tu peux les aider en frappant un monstre pour attirer son attention.
+- **Après le minage ou un combat**, les ressources restent au sol. Passe à moins de 1,25 bloc pour les ramasser. Les coffres cassés laissent aussi leur contenu.
+
+Les anciens mondes conservent leurs constructions. Pour découvrir le hameau dans une nouvelle vallée, ouvre la carte des biomes avec **M** et cherche **X 0, Z 72**.
+
+### Démonstrations vidéo
+
+[Visite du hameau (36 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.52.0/Cimes-v0.52.0.mp4) · [La défense du village (51 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.52.0/Cimes-Defense.mp4) · [Le butin au sol (25 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.52.0/Cimes-Butin-au-sol.mp4)
+
 ## [v0.51.0 — Sous les Cimes](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.51.0)
 
 Dans **Mes mondes → Créer un monde**, choisis ton point de départ.
@@ -17,8 +31,6 @@ Dans **Mes mondes → Créer un monde**, choisis ton point de départ.
 - **Expédition souterraine** — Prends une torche et suis les rails de la mine de l’Œil. Le grand puits descend jusqu’à la crypte à Y 2. Explore les six strates et réunis les trois reliques pour fabriquer le Talisman des Cimes.
 - **Atelier des pièges** — Traverse la piste bleue pour déclencher un tir ou la rouge pour amorcer un explosif. Vise le détecteur pour voir les quatre cases surveillées. Un clic droit ou **↔** le fait pivoter. Le signal de redstone sort par les six faces.
 
-Les nouvelles mines apparaissent aussi dans les vallées et prairies créées avec cette version. Tes anciens mondes conservent leur relief.
-
-### Démonstrations vidéo
+### Mines, pièges et trains
 
 [Descente dans la mine (MP4)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.51.0/Cimes-v0.51.0.mp4) · [Détecteur et pièges (MP4)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.51.0/Cimes-Detecteur.mp4) · [Les trains (MP4)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.50.0/Cimes-v0.50.0.mp4) · [Les aiguillages (MP4)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.50.0/Cimes-Aiguillages.mp4)
