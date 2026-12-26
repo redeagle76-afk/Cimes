@@ -10,9 +10,19 @@ Projet créé par **GPT-6.3 Astra** en *vibe coding*.
 
 Pour jouer hors ligne, ouvre le fichier téléchargé dans ton navigateur. Tes mondes sont enregistrés dans ce navigateur. Pense à les exporter avant de changer d’appareil ou de déplacer le fichier.
 
+## [v0.53.1 — Le monde continue dans les menus](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.53.1)
+
+Les trains roulent, les fours chauffent et les coffres se remplissent sous tes yeux, même quand tu ouvres l’inventaire, la carte ou le menu avec **Échap**. La sauvegarde automatique reste active.
+
+**En Survie, mets-toi à l’abri avant d’ouvrir un menu.** Les monstres peuvent toujours t’attaquer. Tu peux surveiller l’heure et tes points de vie en haut du menu.
+
+Pour essayer, coupe le levier central dans l’**Atelier des entonnoirs** et ouvre le coffre de destination. La pile de bois grandit à chaque transfert.
+
+[Voir la démonstration (11 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.1/Cimes-Menus.mp4) · [Télécharger l’Atelier des entonnoirs (JSON)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.1/Cimes-Atelier-des-entonnoirs.json)
+
 ## [v0.53.0 — Les entonnoirs, du coffre au wagon](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.53.0)
 
-Choisis **Mes mondes → Atelier des entonnoirs → Créer et jouer**. La Survie est présélectionnée. Tu as déjà une pioche, du charbon et les matériaux pour fabriquer un entonnoir. Ouvre **Pause → Guide de l’atelier** pour retrouver les essais en jeu.
+Choisis **Mes mondes → Atelier des entonnoirs → Créer et jouer**. La Survie est présélectionnée. Tu as déjà une pioche, du charbon et les matériaux pour fabriquer un entonnoir. Appuie sur **Échap** puis choisis **Guide de l’atelier** pour retrouver les essais en jeu.
 
 [Télécharger le monde d’essai (JSON)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Atelier-des-entonnoirs.json) · [Aperçu de l’atelier](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Atelier-des-entonnoirs.png)
 

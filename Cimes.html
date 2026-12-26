@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#382831">
-<title>Cimes v0.53.0 • Un monde en blocs</title>
+<title>Cimes v0.53.1 • Un monde en blocs</title>
 <link rel="icon" href="data:,">
 <style>*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;touch-action:manipulation}
 :root{--ink:#33222b;--cream:#fff0ca;--edge:clamp(3px,.3vw,6px);--slot:clamp(37px,min(5.15vw,8.5vh),76px);--step:clamp(3px,.35vw,6px)}
@@ -111,6 +111,18 @@ button:not(:disabled):active{transform:translateY(2px);filter:brightness(.97)}
 #panel.wide{width:min(610px,94vw)}
 header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:18px}
 h2 .label{height:clamp(20px,4vw,31px);margin-top:5px}
+header:has(#menuStats:not([hidden])){gap:10px;flex-wrap:wrap}
+#menuStats{display:flex;align-items:center;gap:8px;margin-left:auto;padding:5px 9px;border:2px solid #392227;background:#4b332e;color:#ffe6a4;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
+#menuStats b{color:#ffb1a6;border-left:1px solid #c08b68;padding-left:8px}
+#menuStats.hurt{background:#9e2924;outline:2px solid #f5914c}
+#menuStats.hurt b{color:#fff3cb}
+@media(max-width:600px){
+ header:has(#menuStats:not([hidden])){gap:5px}
+ #menuStats{padding:4px 5px;font-size:12px;gap:4px}
+ #menuStats b{padding-left:4px}
+ header:has(#menuStats:not([hidden])) #heading{min-width:0;flex:1}
+ header:has(#menuStats:not([hidden])) .label{max-width:100%;object-fit:contain;object-position:left}
+}
 #close{height:34px;min-width:34px;background:#a3553d;padding:5px;border-width:2px}
 main{display:grid;gap:12px}
 main button:not(.slot),.upload{padding:9px 13px 12px;background:#efc37d;border:3px solid var(--ink);box-shadow:inset 0 -4px #ad6d47,inset 0 3px #ffdf9a;font-weight:800;min-height:44px}
@@ -594,7 +606,7 @@ main .deal button:disabled{opacity:1;background:#e2c89b;box-shadow:inset 0 -4px 
   <div id="aimGauge" hidden><div><i id="aimFill"></i></div><span id="aimState"></span></div>
   <div id="mineGauge" hidden><div><span id="mineBlock"></span><span id="mineClock"></span></div><i><b id="mineFill"></b></i></div>
   <div id="plateStatus" hidden>Plaque activée · 15/15</div>
-  <button id="pause" class="tool" data-icon="pause" title="Pause (Échap)" aria-label="Pause"></button>
+  <button id="pause" class="tool" data-icon="pause" title="Menu (Échap)" aria-label="Menu"></button>
   <button id="viewBtn" class="tool" data-icon="camera" title="Changer de vue (V)" aria-label="Changer de vue"></button>
   <div id="cross"></div><div id="tutorial"></div>
   <div id="belt"><div id="blockName"></div><div id="slots"></div><button id="inventory" class="tool" title="Inventaire (E)" aria-label="Inventaire">•••</button></div>
@@ -608,7 +620,7 @@ main .deal button:disabled{opacity:1;background:#e2c89b;box-shadow:inset 0 -4px 
   </div>
 </section>
 <div id="overlay" hidden><div id="panel" role="dialog" aria-modal="true" aria-labelledby="heading">
- <header><h2 id="heading"></h2><button class="tool" id="close" data-icon="close" aria-label="Fermer"></button></header>
+ <header><h2 id="heading"></h2><div id="menuStats" hidden title="Le monde continue dans les menus"><span id="menuHour"></span><b id="menuLife"></b></div><button class="tool" id="close" data-icon="close" aria-label="Fermer"></button></header>
  <main id="body"></main>
 </div></div>
 <div id="toast" hidden role="status"></div>
@@ -7388,7 +7400,7 @@ function symbol(key){
     r(1,7,4,5,white);for(let i=0;i<4;i++)r(4+i,6-i,1,7+i*2,white);
     if(key==='sound'){r(10,7,2,5,white);r(13,5,2,2,white);r(15,7,1,5,white);r(13,12,2,2,white)}
     else for(let j=0;j<5;j++){r(10+j,7+j,2,2,'#ff8957');r(14-j,7+j,2,2,'#ff8957')}
-  }else if(key==='pause'){r(4,3,4,12,white);r(10,3,4,12,white)}
+  }else if(key==='pause'){for(let y of [3,8,13])r(2,y,14,2,white)}
   else if(key==='close'){for(let i=0;i<10;i++){r(3+i,3+i,3,3,white);r(12-i,3+i,3,3,white)}}
   c.className='icon';c.setAttribute('aria-hidden','true');return c
 }
@@ -7933,14 +7945,13 @@ function stopKiln(k,list=ovens(),refund=adjust){
 }
 // Les cuissons avancent même avec le four ouvert, indépendamment du rythme du rendu.
 function syncKilnClock(){
-  const now=performance.now(),running=playing&&(!paused||dialog==='inventory')&&!document.hidden;
+  const now=performance.now(),running=worldRunning();
   const delta=kilnClock&&running?(now-kilnClock)/1000:0;
   kilnClock=running?now:0;
   if(delta>0)stepKilns(delta)
 }
 function stepKilns(dt){
   if(!world||!Number.isFinite(dt)||dt<=0)return;
-  let repaint=false;
   for(const [key,job] of Object.entries(ovens())){
     if(!job.left)continue;
     const k=+key;
@@ -7956,10 +7967,8 @@ function stepKilns(dt){
       if(q.auto){
         changeKilnPile(world.pack.kilnBins[k],'output',r.out,done*r.n);
         changed=true;
-        if(dialog==='inventory'&&craftView.tab==='kiln'&&craftView.k===k)repaint=true
       }else{
         if(world.survival){adjust(r.out,done*r.n);refreshBelt()}
-        if(dialog==='inventory'&&craftView.tab!=='book')repaint=true;
         if(!q.left){
           if(!dialog)toast('Cuisson terminée · '+itemName(r.out),1900);
           else if(dialog==='inventory')showCraftMessage('Cuisson terminée · '+itemName(r.out))
@@ -7971,13 +7980,14 @@ function stepKilns(dt){
       q=ovens()[k]
     }
   }
-  if(repaint)paintCraft();
   if(dialog==='inventory'&&craftView.tab==='kiln')kilnProgress()
 }
 
 /* Les sauvegardes ne stockent que les changements par rapport à la graine. */
 const storageKey='cimes.local.v1', defaults={sound:true,speed:1,view:74,range:188,cycle:true,coords:false,step:true,monsters:true};
 let prefs={...defaults},worlds=[],current,world,playing=false,dialog='',paused=false,locked=false,drag=false,saveError=false;
+// Un menu suspend les commandes du joueur. Seule la défaite suspend la partie visible.
+const worldRunning=()=>playing&&!document.hidden&&dialog!=='defeat';
 const starter=[1,2,3,5,8,6,9,10,19], keys=new Set(), actions=[], redo=[];
 const hotbar=[...starter];
 const avatar={x:6.5,y:17,z:21.5,yaw:-.31,pitch:-.054,fly:false,ground:false,vy:0};
@@ -8496,7 +8506,8 @@ function stepVillage(dt){
     }
     const inReach=chase&&defendHouse(a,dt,hypot(target.x-a.x,target.z-a.z));
     if(!chase&&a.aiming)lowerVillageWeapon(a);
-    if(paused&&dialog==='defeat')return;
+    if(dialog==='defeat')return;
+    if(marketView?.seller===a&&!chase&&!afraid){a.walking=0;a.working=false;continue}
     const guarding=rally&&abs((here&255)-(anchor&255))<=1&&abs((here>>8&255)-(anchor>>8&255))<=1;
     if(inReach||guarding){a.route=[];a.rethink=0}
     // Quelques pas autour de l'étal entre deux clients.
@@ -8612,10 +8623,13 @@ function belowGround(){
   }
   return 'Cavernes'
 }
+function gameTime(){
+ const hour=floor(clockHour)%24,minute=floor(clockHour%1*60);
+ return ('0'+hour).slice(-2)+':'+('0'+minute).slice(-2)
+}
 function showStats(){
  fuseAlert();
- const hour=floor(clockHour)%24,minute=floor(clockHour%1*60);
- const stamp=('0'+hour).slice(-2)+':'+('0'+minute).slice(-2);
+ const stamp=gameTime(),hour=floor(clockHour)%24;
  if($('#hour').textContent!==stamp)$('#hour').textContent=stamp;
  $('#sun').classList.toggle('night',hour<6||hour>=19);
  const ladder=ladderAt(avatar),status=$('#flight');
@@ -8745,7 +8759,7 @@ const fuseSound={
     this.age+=energy*age
   },
   update(){
-    if(!this.ctx||!prefs.sound||!playing||paused||document.hidden||!burning.size)return this.stop();
+    if(!this.ctx||!prefs.sound||!worldRunning()||!burning.size)return this.stop();
     this.power=this.side=this.age=0;
     burning.forEach(this.sample,this);
     if(!this.power)return this.stop();
@@ -11776,7 +11790,7 @@ function stepShots(dt){
           if(p.enemy)hitPlayer(p.enemy);
           else if(p.trap)hitPlayer(null,p.damage,true);
           else if(!p.vsMonster)hitPlayer(null,p.damage,false,p.shooter);
-          if(paused)return
+          if(dialog==='defeat')return
         }else if(p.trap||p.shooter)damageMonster(target,p.damage);
         else hurtTarget(target,p.damage);
         break
@@ -12241,7 +12255,7 @@ function updateBeast(m,dt){
       if(m.wind<=0){
         m.wind=0;m.attack=1;m.wait=b.delay;
         hitMonsterVictim(m);
-        if(paused)return
+        if(dialog==='defeat')return
       }
     }else if(m.wait<=0)m.wind=m.kind===0 ? .52 : .34;
     if(m.wind>0)m.attack=.16+.18*sin(12*m.wind)**2;
@@ -12256,7 +12270,7 @@ function updateBeast(m,dt){
   }
 }
 function stepMonsters(dt){
-  if(!playing||paused)return;
+  if(!worldRunning())return;
   hunt.cool=max(0,hunt.cool-dt);
   hunt.damage=max(0,hunt.damage-dt);hunt.mark=max(0,hunt.mark-dt);
   hunt.grace=max(0,hunt.grace-dt);
@@ -12299,8 +12313,8 @@ function stepMonsters(dt){
   }else hunt.blobTimer=0;
   const steps=Math.ceil(dt/.04);
   // Une explosion peut retirer plusieurs voisins pendant la même étape.
-  for(let j=0;j<steps&&!paused;j++)for(const m of [...monsters]){
-    if(paused)break;
+  for(let j=0;j<steps&&dialog!=='defeat';j++)for(const m of [...monsters]){
+    if(dialog==='defeat')break;
     if(monsters.includes(m))updateBeast(m,dt/steps)
   }
 }
@@ -12378,13 +12392,42 @@ function modeField(parent,survival){
 /* Écrans du jeu */
 let clean=false,onBack, tutorialEnd=0,lastSave=0,stamp=0,previousLock=false;
 const fine=matchMedia('(pointer:fine)').matches;
+let marketView=null,lastMenuUpdate=0;
+function updateMenuStats(){
+  const clock=$('#menuHour'),life=$('#menuLife'),time=gameTime();
+  if(clock.textContent!==time)clock.textContent=time;
+  life.hidden=!world.survival;
+  const value='♥ '+hunt.health+'/'+fullHealth;
+  if(life.textContent!==value)life.textContent=value;
+  $('#menuStats').classList.toggle('hurt',world.survival&&hunt.damage>0)
+}
+function updateLiveMenu(now){
+  if(now-lastMenuUpdate<90)return;
+  lastMenuUpdate=now;
+  updateMenuStats();
+  if(dialog==='inventory')refreshOpenInventory();
+  if(dialog==='trade'&&marketView){
+    const {seller,refresh}=marketView;
+    if(seller&&(!seller.hp||seller.foe||seller.angry||hypot(avatar.x-seller.x,avatar.y-seller.y,avatar.z-seller.z)>6)){
+      play();toast('Échange interrompu.');return
+    }
+    const state=JSON.stringify([world.trade,world.pack.items]);
+    if(marketView.state!==state){
+      marketView.state=state;
+      for(const update of refresh)update()
+    }
+  }
+}
 function clearKeys(){
  pushedTrain=null;
  cancelAim();
  keys.clear();stopHand();drag=false;stick.x=stick.z=0;$('#nub').style.transform=''
 }
 function display(){
- if(!playing||paused)fuseSound.stop();
+ if(!worldRunning())fuseSound.stop();
+ if(dialog!=='trade')marketView=null;
+ $('#menuStats').hidden=!playing||!dialog||dialog==='defeat';
+ if(!$('#menuStats').hidden)updateMenuStats();
  $('#home').hidden=playing;$('#tools').hidden=playing&&!paused||!!dialog&&dialog!=='pause';
  $('#hud').hidden=!playing||paused||clean;$('#overlay').hidden=!dialog;
  if(!dialog)document.activeElement?.blur()
@@ -12434,11 +12477,11 @@ function play(){
  if(first){
    const special=(world.survival?'<kbd>R</kbd> Frapper':'<kbd>F</kbd> Vol')+'　 <kbd>C</kbd> Artisanat';
    const dig=world.survival?'Maintenir pour récolter':'Casser';
-   $('#tutorial').innerHTML=fine?'<kbd>ZQSD</kbd> ou <kbd>WASD</kbd> Se déplacer　 <kbd>Espace</kbd> Sauter　 '+special+'　 <kbd>E</kbd> Inventaire<br>Clic gauche · '+dig+'　 Clic droit · Poser　 <kbd>I</kbd> Personnage　 <kbd>V</kbd> Vue　 <kbd>Échap</kbd> Pause':'Glisse pour regarder · − '+dig+' · + Poser · ↑ Sauter · ••• Inventaire';
+   $('#tutorial').innerHTML=fine?'<kbd>ZQSD</kbd> ou <kbd>WASD</kbd> Se déplacer　 <kbd>Espace</kbd> Sauter　 '+special+'　 <kbd>E</kbd> Inventaire<br>Clic gauche · '+dig+'　 Clic droit · Poser　 <kbd>I</kbd> Personnage　 <kbd>V</kbd> Vue　 <kbd>Échap</kbd> Menu':'Glisse pour regarder · − '+dig+' · + Poser · ↑ Sauter · ••• Inventaire';
    tutorialEnd=performance.now()+(fine?10500:6200);
     if(riding)wagonHelp(trainOf(riding));
     else if(world.hopperWorkshop){
-      $('#tutorial').textContent=world.survival?'Mine le minerai rouge à gauche, puis coupe le levier central. Pause → Guide de l’atelier':'Passe en Survie dans les options pour activer les entonnoirs. Pause → Guide de l’atelier';
+      $('#tutorial').textContent=world.survival?'Mine le minerai rouge à gauche, puis coupe le levier central. Menu → Guide de l’atelier':'Passe en Survie dans les options pour activer les entonnoirs. Menu → Guide de l’atelier';
       tutorialEnd=performance.now()+14000
     }
    effect(0,1.3,.44)
@@ -12448,8 +12491,9 @@ function play(){
 }
 function pause(){
  if(!playing||paused)return;
- panel('pause','Pause',play);save();
+ panel('pause','Menu du jeu',play);save();
  node('p',undefined,'hint',world.name+(world.survival?' · Survie':' · Créatif')+(saveError?' · Sauvegarde indisponible':' · Partie sauvegardée'));
+ node('p',undefined,'hint',world.survival?'Le monde continue. Les créatures peuvent encore t’attaquer.':'Le monde continue pendant que le menu est ouvert.');
  button('Reprendre',play,'yes');
  if(world.hopperWorkshop)button('Guide de l’atelier',hopperGuide);
  if(world.biomes)button('Carte des biomes',showAtlas);
@@ -12654,7 +12698,7 @@ function options(){
 function controls(){
  panel('help','Commandes',options,true);
  let grid=node('div',undefined,'keys');
- let list=[['Se déplacer','ZQSD / WASD'],['Regarder','Souris / flèches'],['Courir','Maj'],['Sauter ou nager','Espace'],['Voler / atterrir','F'],['Monter / descendre en vol ou sur une échelle','Espace / Maj'],['Casser / poser','Clic gauche / droit'],['Prélever le bloc visé','Clic molette'],['Choisir un bloc','1–9 / molette'],['Inventaire','E'],['Annuler / rétablir','Ctrl + Z / Y'],['Masquer l’interface','H'],['Pause','Échap / P']];
+ let list=[['Se déplacer','ZQSD / WASD'],['Regarder','Souris / flèches'],['Courir','Maj'],['Sauter ou nager','Espace'],['Voler / atterrir','F'],['Monter / descendre en vol ou sur une échelle','Espace / Maj'],['Casser / poser','Clic gauche / droit'],['Prélever le bloc visé','Clic molette'],['Choisir un bloc','1–9 / molette'],['Inventaire','E'],['Annuler / rétablir','Ctrl + Z / Y'],['Masquer l’interface','H'],['Menu','Échap / P']];
  list.splice(7,0,['Frapper ou tirer','Clic gauche / R'],['Arc','Maintenir et relâcher'],['Arbalète','Armer puis tirer en deux clics'],['Fiche du personnage','I'],['Vue subjective, de dos ou de face','V']);
  list.push(['Artisanat','C'],['Ouvrir un atelier','Clic droit']);
  if(world?.biomes)list.push(['Carte des biomes','M']);
@@ -12726,6 +12770,42 @@ function craftHeading(parent,text,small=''){
   if(small)node('small',line,'',small);
   return line
 }
+// Surveiller uniquement les réserves consultées. La jauge de cuisson est animée séparément.
+let inventoryState='';
+function visibleStock(){
+  const {tab,k}=craftView,p=world.pack;
+  const state=[p.items,p.wear,hunt.health];
+  if(tab==='chest'&&k!==-1){
+    state.push(k.id===CARGO?k.cargo:p.bins[k]);
+    if(isHopper(cells[k]))state.push(hopperStatus(k),hopperSource(k));
+    else if(cells[k]===CHEST)state.push(cells[k-L],redPower.has(k-L))
+  }
+  if(tab==='kiln'&&k>=0){
+    const job=ovens()[k];
+    state.push(p.kilnBins[k],job?.input,job?.left,job?.auto,job?.heat,kilnConnected(k))
+  }
+  return JSON.stringify(state)
+}
+function refreshOpenInventory(){
+  const {tab,k}=craftView;
+  if((tab==='chest'||tab==='kiln')&&k!==-1&&nearStation(tab==='chest'?CHEST:KILN,k)!==k){
+    craftTab('bag');
+    showCraftMessage(k.id===CARGO?'Le wagon est hors de portée.':'Ce bloc est hors de portée.');
+    return
+  }
+  if(visibleStock()===inventoryState)return;
+  // Ne pas remplacer un bouton sous le doigt, ni fermer une liste déroulante ouverte.
+  if($('#body button:active')||document.activeElement?.matches('select')&&CSS.supports('selector(:open)')&&document.activeElement.matches(':open'))return;
+  const search=$('.craftFilters input[type=text]');
+  const caret=search&&document.activeElement===search?[search.selectionStart,search.selectionEnd]:null;
+  const strips=Array.from(document.querySelectorAll('.craftStrip'),el=>el.scrollTop);
+  paintCraft();
+  document.querySelectorAll('.craftStrip').forEach((el,i)=>el.scrollTop=strips[i]||0);
+  if(caret){
+    const field=$('.craftFilters input[type=text]');
+    if(field){field.focus({preventScroll:true});field.setSelectionRange(...caret)}
+  }
+}
 function paintCraft(reset=false){
   const v=craftView,body=$('#body'),scroll=$('#panel').scrollTop;
   const listTop=$('.craftScroll')?.scrollTop||0,bagTop=$('.craftStrip,.craftBag')?.scrollTop||0;
@@ -12745,6 +12825,7 @@ function paintCraft(reset=false){
   else if(v.tab==='chest')help=drawChest(body);
   else if(v.tab==='kiln')help=drawKiln(body);
   else help=drawWorkshop(body);
+  inventoryState=visibleStock();
   const bottom=node('div',body,'craftBottom');
   const msg=node('p',bottom,'',v.message||help);msg.id='craftMessage';msg.setAttribute('role','status');
   if(v.trail.length)button('Retour',previousRecipe,'',bottom);
@@ -13725,9 +13806,10 @@ function drawAutoKiln(body,k){
     node('small',info,'',labels[slot]);
     node('b',info,'',stack?itemName(stack.id)+' × '+stack.n:'Vide');
     if(stack)button(out?'Récupérer':'Retirer',()=>{
-      if(box[slot]!==stack)return;
-      adjust(stack.id,stack.n);delete box[slot];
-      tryAutoKiln(k);afterCraft('Dans le sac · '+itemName(stack.id)+' × '+stack.n)
+      const current=stores[k]?.[slot];
+      if(!current||current.id!==stack.id||nearStation(KILN,k)!==k)return;
+      adjust(current.id,current.n);delete stores[k][slot];
+      tryAutoKiln(k);afterCraft('Dans le sac · '+itemName(current.id)+' × '+current.n)
     },out?'tiny yes':'tiny',row)
   }
   const header=craftHeading(right,r?itemName(r.out):'Four automatique');
@@ -13759,8 +13841,8 @@ function drawAutoKiln(body,k){
     sel.onchange=()=>v.supply=sel.value;
     button('Ajouter 1',()=>{
       const [slot,id]=choices[sel.selectedIndex];
-      if(!stock(id)||kilnRoom(box,slot,id)<=0)return;
-      stores[k]=box;adjust(id,-1);changeKilnPile(box,slot,id,1);
+      if(!stock(id)||nearStation(KILN,k)!==k||kilnRoom(stores[k],slot,id)<=0)return;
+      adjust(id,-1);changeKilnPile(stores[k]??={},slot,id,1);
       tryAutoKiln(k);afterCraft('')
     },'tiny',controls)
   }
@@ -13979,7 +14061,7 @@ function openTrade(id){
     const left=item(row,out,amount);
     const available=()=>limit-(w.trade[key]||0);
     const take=button('',()=>{
-      if(world!==w||dialog!=='trade')return;
+      if(world!==w||dialog!=='trade'||a&&(!a.hp||a.angry||a.foe))return;
       if(w.survival){
         if(!available()||stock(cost)<price)return;
         adjust(cost,-price);adjust(out,amount);
@@ -14005,6 +14087,7 @@ function openTrade(id){
   const notice=node('small',foot,'',w.survival?'Nouveaux stocks à 6 h'+(prefs.cycle?' chaque matin.':' avec le cycle jour/nuit.'):'Créatif · L’objet rejoint la case sélectionnée.');
   notice.setAttribute('role','status');
   button('Reprendre',play,'tiny',foot);
+  marketView={seller:a,refresh};
   for(const update of refresh)update()
 }
 function drawWorkshop(body){
@@ -14346,7 +14429,7 @@ function worldCreate(i,workshop=false){
      if(type.selectedIndex===11){
        if(name.value===defaultName)name.value='Atelier des entonnoirs';
        mode.selectedIndex=1;mode.dispatchEvent(new Event('change'));
-       detail.textContent='En Survie, teste le ramassage, les transferts par levier, la cuisson et le train. Les coffres sont remplis et la pioche est prête. Retrouve le guide dans Pause.';
+       detail.textContent='En Survie, teste le ramassage, les transferts par levier, la cuisson et le train. Les coffres sont remplis et la pioche est prête. Retrouve le guide dans le menu du jeu.';
        return
      }
      if(name.value==='Atelier des entonnoirs')name.value=defaultName;
@@ -14594,7 +14677,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyR')releaseAim('R')});
 function loseFocus(){clearKeys();if(playing&&!paused)pause()}
 window.addEventListener('blur',loseFocus);
-document.addEventListener('visibilitychange',()=>{kilnClock=0;if(document.hidden)loseFocus()});
+document.addEventListener('visibilitychange',()=>{kilnClock=lastFrame=0;if(document.hidden)loseFocus()});
 window.addEventListener('pagehide',()=>{fuseSound.stop();save()});
 const joystick=$('#stick');
 let stickPointer=null;
@@ -14629,43 +14712,49 @@ let lastFrame=0,lastStats=0;
 function stepSimulation(delta){
   const sampleRails=world.survival&&trains.length&&hoppers.size;
   const ticks=detectors.size||sampleRails?max(1,Math.ceil(delta*30)):1,dt=delta/ticks;
-  for(let n=0;n<ticks&&!paused;n++){
+  for(let n=0;n<ticks&&worldRunning();n++){
     elapsed+=dt;
     stepPistons();
     stepDoors();
     const steps=max(1,Math.ceil(dt*100));
     for(let i=0;i<steps;i++){stepTrains(dt/steps);simulate(dt/steps)}
     if(hamlet)stepVillage(dt);
+    if(dialog==='defeat')break;
     stepCircuits(dt);
     stepFluids(dt,n===ticks-1);
     fauna.step(dt,eye(),elapsed);
     stepMonsters(dt);
-    if(!paused){stepShots(dt);stepGroundLoot(dt)}
+    if(dialog!=='defeat')stepShots(dt);
+    if(dialog!=='defeat')stepGroundLoot(dt)
   }
 }
 function frame(now){
  requestAnimationFrame(frame);
  syncKilnClock();
  if(document.hidden)return;
- if(dialog&&stamp===scene.width+scene.height*10000&&lastFrame&&now-lastFrame<240)return;
+ const running=worldRunning();
+ if(dialog&&!running&&stamp===scene.width+scene.height*10000&&lastFrame&&now-lastFrame<240)return;
  if(!playing&&now-lastFrame<32)return;
  stamp=scene.width+scene.height*10000;
  const delta=lastFrame?min(.4,(now-lastFrame)/1000):0,dt=min(.12,delta);lastFrame=now;
   if(!playing&&!paused)elapsed+=dt;
- if(playing&&!paused){
+ if(running){
    stepSimulation(dt);
+   if(worldRunning()&&now-lastSave>(changed?850:5000)){save();lastSave=now}
+   if(paused&&dialog!=='defeat')updateLiveMenu(now)
+ }
+ if(playing&&!paused){
    if(!mining&&hand!==null&&now>=nextHand){if(interact(hand))hand=null;nextHand=now+165}
    huntHud();
    hit=paused?null:riding?onboardControl():wagonTarget()||hunt.target||villagerTarget()&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')||ranged(hotbar[selected])||toolType(hotbar[selected])===3?null:trace();
    if(mining)stepMining(now,hit);
    if(now-lastStats>180){showStats();lastStats=now;$('#tutorial').style.opacity=tutorialEnd>now?'1':'0'}
-   if(now-lastSave>(changed?850:5000)){save();lastSave=now}
  }
  const day=playing?smooth(5,7.3,clockHour)*(1-smooth(17.5,20,clockHour)):1;
  const camera=playing?playerCamera():panorama(elapsed);
  $('#hud').classList.toggle('facingPlayer',camera.external===2);
  $('#heldTool').hidden=!!riding||!!camera.external;
- render(camera,elapsed,paused?0:dt,day,playing?prefs.range:202)
+ render(camera,elapsed,playing&&!running?0:dt,day,playing?prefs.range:202)
 }
 requestAnimationFrame(frame);
 

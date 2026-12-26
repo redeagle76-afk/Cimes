@@ -1,5 +1,17 @@
 # Notes de version de Cimes
 
+## v0.53.1 — Le monde continue dans les menus
+
+Dans **Mes mondes → Atelier des entonnoirs**, choisis **Créer et jouer**. Coupe le levier central, puis ouvre le coffre de destination. Regarde la pile de bois grandir sans fermer le coffre. Passe ensuite à l’onglet **Four** pour suivre la cuisson des lingots.
+
+- Les trains roulent, les entonnoirs transfèrent les objets et les fours poursuivent la cuisson pendant que tu consultes l’inventaire, la carte ou le menu du jeu (Échap).
+- Les quantités affichées dans les conteneurs se mettent à jour en direct. Si un wagon-coffre s’éloigne, tu reviens au sac.
+- La sauvegarde automatique continue pendant que les menus sont ouverts.
+- En Survie, les monstres peuvent toujours t’attaquer. L’heure et tes points de vie restent visibles dans les menus.
+- La simulation s’arrête quand tu masques l’onglet, à l’écran de défaite ou quand tu quittes la partie.
+
+Les sauvegardes de la v0.53.0 restent compatibles. Pour utiliser le monde d’essai joint à cette version, ouvre **Mes mondes → Importer** et sélectionne le fichier JSON.
+
 ## v0.53.0 — Les entonnoirs, du coffre au wagon
 
 ### Essayer les quatre montages
