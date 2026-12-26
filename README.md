@@ -10,6 +10,18 @@ Projet créé par **GPT-6.3 Astra** en *vibe coding*.
 
 Pour jouer hors ligne, ouvre le fichier téléchargé dans ton navigateur. Tes mondes sont enregistrés dans ce navigateur. Pense à les exporter avant de changer d’appareil ou de déplacer le fichier.
 
+## [v0.53.0 — Les entonnoirs, du coffre au wagon](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.53.0)
+
+En **Survie**, fabrique un entonnoir à l’établi avec **cinq lingots de fer et un coffre**. Pose-le sur le dessus ou un côté d’un autre coffre pour y envoyer le butin qui tombe dans la cuve.
+
+- **Stockage** — Sous un coffre, l’entonnoir prélève les objets un par un. Ouvre-le les mains vides pour régler sa sortie. Un signal de redstone suspend les transferts.
+- **Cuisson** — Alimente le four en matières par le dessus et en combustible par le côté. Un troisième entonnoir sous le four récupère les produits finis.
+- **Transport** — Vise le dessus du rail avec un entonnoir pour charger les wagons-coffres. Pour les vider, pose le rail sur un entonnoir. Chaque wagon peut échanger un objet au passage, même à pleine vitesse.
+
+Pour essayer le circuit, crée un nouvel **Atelier ferroviaire** en **Survie**. Laisse le levier éteint, monte dans le wagon central et démarre au charbon. La rame charge un bloc de roche à droite du quai et le livre à gauche après le passage sur le viaduc.
+
+[Du minerai au coffre (vidéo, 9 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Entonnoir.mp4) · [Montage du four automatique (image)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Four-automatique.png) · [Trois wagons en mouvement (vidéo au ralenti, 10 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.53.0/Cimes-Wagons-Entonnoirs.mp4)
+
 ## [v0.52.0 — Le Hameau du Moulin](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.52.0)
 
 Choisis **Mes mondes → Créer un monde → Hameau du Moulin**. À 11 h 30, les six habitants sont au marché. Traverse le pont et fais un **clic droit** sur Lise, la fermière au chapeau de paille, ou touche **↔** sur mobile. En Survie, elle échange trois épis de blé contre un ragoût du trappeur.

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#382831">
-<title>Cimes v0.52.0 • Un monde en blocs</title>
+<title>Cimes v0.53.0 • Un monde en blocs</title>
 <link rel="icon" href="data:,">
 <style>*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;touch-action:manipulation}
 :root{--ink:#33222b;--cream:#fff0ca;--edge:clamp(3px,.3vw,6px);--slot:clamp(37px,min(5.15vw,8.5vh),76px);--step:clamp(3px,.35vw,6px)}
@@ -207,6 +207,15 @@ main .craftTabs button.chosen{background:#764032;color:#fff4d5;box-shadow:inset 
 .craftPanel h3,.craftDetail h3,.craftLine h3{margin:0;font-size:18px;line-height:1.15;overflow-wrap:anywhere}
 .craftLine{justify-content:space-between}
 .craftLine small{font-weight:700}
+.hopperLine{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hopperLine label{display:flex;align-items:center;gap:6px;color:#422625;font-weight:bold}
+.hopperLine select{width:auto;min-height:36px;font-size:15px;padding:4px 8px;cursor:pointer}
+.hopperLine b{margin-right:auto;font-size:14px}
+.hopperLine b:before{content:'';display:inline-block;width:10px;height:10px;margin-right:6px;border:2px solid #392227;background:#28d1ba}
+.hopperLine .off:before{background:#ff5432}
+.hopperLine .empty:before{background:#ffbd41}
+.craftPanel .hopperSlots{--cols:5}
+.hopperSlots .freeSlot{aspect-ratio:1;background:#5b4241;box-shadow:inset 0 3px #24182869}
 .dropBook{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 main .dropBook button{display:grid;justify-items:center;align-content:center;gap:3px;min-width:0;padding:5px 1px 8px;line-height:1;font-size:12px;border:2px solid #b17c4d;background:#f8dfaf;box-shadow:inset 0 -3px #e6bc7e,inset 0 2px #fff2ca}
 main .dropBook button[aria-pressed=true]{background:#ffca69;border-color:#613a32;box-shadow:inset 0 -3px #da8c43,inset 0 2px #ffefb6}
@@ -347,6 +356,23 @@ main .craftNeed button{font-size:13px;gap:5px;line-height:1.12;text-align:left;m
 .kilnFuel span{background:#ecc58b;padding-left:0}
 .kilnDetail .craftLine{font-variant-numeric:tabular-nums}
 .kilnDetail .craftProgress i{transition:none}
+.kilnStore{display:flex;align-items:center;gap:9px;padding:8px;background:#f8dfa7;border:2px solid #c69354}
+.kilnStore .kilnSlot{width:46px;height:46px;flex-shrink:0}
+.kilnStore canvas{width:38px;height:38px}
+.kilnStore div:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+.kilnStore b,.kilnStore small{display:block;font-size:15px}
+.kilnStore small{font-size:13px;font-weight:700;color:#754325;margin-bottom:3px}
+.kilnStore.product{background:#ffebaf;border-color:#c58740}
+.kilnFill{display:flex;gap:6px;align-items:stretch}
+.kilnFill select{flex:1;width:0;min-width:0;padding:5px;font-size:14px}
+.kilnStore .kilnSlot:empty{background:#694842;box-shadow:inset 0 4px #402933}
+@media(max-width:450px){
+ .kilnStore{padding:5px;gap:6px}
+ .kilnStore .kilnSlot{width:36px;height:36px}
+ .kilnStore canvas{width:31px;height:31px}
+ .kilnStore b{font-size:13px}
+ .kilnStore small{font-size:12px}
+}
 @media(max-width:720px){
  .kilnPlan{padding:9px 0 6px}
  .kilnList{height:113px}
@@ -637,6 +663,12 @@ const isRelay=b=>b>=REPEATER&&b<RED_TORCH;
 // 330 et 331 sont réservés aux anciens filtres des sauvegardes.
 const DETECTOR=329,detectorIds=[DETECTOR,336,337,338];
 const WHEAT=339,APPLE_LEAVES=340,APPLE=341,STUBBLE=342,APPLE_BUDS=343;
+// La sortie pointe vers le bas ou vers l'une des quatre faces latérales.
+const HOPPER=344,isHopper=b=>b>=HOPPER&&b<=HOPPER+4;
+const hopperDir=b=>b===HOPPER?-L:sides[b-HOPPER-1];
+const hoppers=new Set(),hopperPeriod=.4,hopperSlots=5,hopperStack=64;
+const freightEffects=[];
+let hopperClock=0;
 const ripe=b=>b===WHEAT||b===APPLE_LEAVES;
 const isDetector=b=>b===DETECTOR||b>=336&&b<=338;
 const detectorRange=4,detectorHold=.6;
@@ -670,7 +702,7 @@ const panelOpen=b=>isHatch(b)?hatchOpen(b):doorOpen(b);
 const panelItem=b=>isHatch(b)?hatchItems[hatchMaterial(b)]:doorItems[doorMaterial(b)];
 const doorFacing=[[0,-1],[1,0],[0,1],[-1,0]];
 const doorMotions=new Map(),doorPending=new Set();
-const circuitNode=b=>isArrowTrap(b)||circuitPiece(b)||isTurnout(b)||b===BOOST_RAIL||b===SENSOR_RAIL||b===RED_LAMP||b===RED_BLOCK||b===EXPLOSIVE||b>=PISTON&&b<PISTON_HEAD||panelBase(b);
+const circuitNode=b=>isHopper(b)||isArrowTrap(b)||circuitPiece(b)||isTurnout(b)||b===BOOST_RAIL||b===SENSOR_RAIL||b===RED_LAMP||b===RED_BLOCK||b===EXPLOSIVE||b>=PISTON&&b<PISTON_HEAD||panelBase(b);
 const redNodes=new Set(),redPlates=new Set(),redButtons=new Map(),redDelays=new Map(),redOutputs=new Set(),redDriven=new Set();
 const plateUntil=new Map(),plateHold=.5,plateStatus=$('#plateStatus');
 let playerPlate=-1;
@@ -687,6 +719,7 @@ ids[RAIL]='Rail';ids[BOOST_RAIL]='Rail de propulsion';ids[SENSOR_RAIL]='Rail dé
 ids[TORCH]='Torche';
 for(let i=WALL_TORCH;isWallTorch(i);i++)ids[i]=ids[TORCH];
 ids[SLIME_BLOCK]='Bloc de slime';
+for(let i=HOPPER;isHopper(i);i++)ids[i]='Entonnoir';
 for(let i=ARROW_TRAP;isArrowTrap(i);i++)ids[i]='Piège à flèches';
 for(let i=PISTON;i<PISTON_HEAD+6;i++)ids[i]=i>=PISTON_HEAD?'Tête de piston':pistonItem(i)===STICKY?'Piston collant':'Piston';
 ids[REDSTONE]='Poudre de redstone';ids[RED_ORE]='Minerai de redstone';
@@ -762,6 +795,7 @@ palette.push(DETECTOR);
 palette.push(ARROW_TRAP);
 palette.push(IRON_ORE,...doorItems,...hatchItems,LADDER,RAIL,BOOST_RAIL,SENSOR_RAIL,TURNOUT);
 palette.push(WHEAT,APPLE_LEAVES);
+palette.push(HOPPER);
 const N=256, B=N/2, L=N*N, BASE_HEIGHT=80, STRATA=56;
 let H=BASE_HEIGHT,SEA=12;
 const cells=new Uint16Array((BASE_HEIGHT+STRATA)*L), peaks=new Int16Array(L);
@@ -783,7 +817,7 @@ const plant=b=>b===16||b===17||b===18||b===23||b===28||b===REED||b===TUSSOK||b==
 const restsOnFloor=b=>plant(b)&&!mounted(b);
 const liquid=b=>b===WATER||b===LAVA;
 const solid=b=>b!==0&&!liquid(b)&&!plant(b);
-const opaque=b=>solid(b)&&b!==27&&b!==ICE&&!isPanel(b)&&!(b>=PISTON_HEAD&&isPiston(b));
+const opaque=b=>solid(b)&&b!==27&&b!==ICE&&!isHopper(b)&&!isPanel(b)&&!(b>=PISTON_HEAD&&isPiston(b));
 const obstructs=b=>solid(b)&&!(isPanel(b)&&panelOpen(b));
 const conductsDust=b=>opaque(b)&&b!==10&&b!==CHEST&&b!==CACTUS&&!foliage(b)&&!circuitNode(b);
 const surface=(x,z)=>inside(x,0,z)?peaks[column(x,z)]:0;
@@ -1992,7 +2026,8 @@ function setPermanent(k,id,refund=adjust){
       if(car){dismantleWagon(tr,car,refund);break}
     }
   }
-  if(cells[k]!==id&&(cells[k]===CHEST||cells[k]===KILN||isArrowTrap(cells[k])))releaseStation(k,refund);
+  if(cells[k]!==id&&(cells[k]===CHEST||cells[k]===KILN||isArrowTrap(cells[k])||
+    isHopper(cells[k])&&!isHopper(id)))releaseStation(k,refund);
   grassDistance.delete(k);
   if(burning.delete(k))markFluid(k,true,true);
   flow[k]=0;streams.delete(k);
@@ -3653,6 +3688,7 @@ function makeTile(id){
 const tiles=tones.map((_,i)=>makeTile(i));
 function blockIcon(id){
   if(!id)return canvas(16);
+  if(isHopper(id))return hopperIcon();
   if(isDetector(id))return craftIcon(id);
   if(isRail(id)||isCart(id))return railIcon(id);
   if(isWallTorch(id))id=TORCH;
@@ -5864,6 +5900,93 @@ function meshLadder(x,y,z,b){
       (dx?d:w)/16,h/16,(dx?w:d)/16,rgb)
   }
 }
+function hopperIcon(){
+  const c=canvas(20),ctx=c.getContext('2d');
+  const palette=['#131226','#302942','#494660','#626982','#9aaac3','#ccdfec','#f5ffff',
+    '#99472f','#e68136','#ffd26e','#21abb6','#7effed'];
+  const rows=[
+    '...xxxxxxxxxxxx...',
+    '..x655555555554x..',
+    '.x64221111111234x.',
+    'x6521000000001244x',
+    'x6422222222222234x',
+    'x6555555444444443x',
+    'x3443333113333321x',
+    'x3443321bb1222321x',
+    'x3222221aa1222221x',
+    'x9899999888888776x',
+    '.x34533333332221x.',
+    '..x245433332221x..',
+    '...xx24433221xx...',
+    '.....x142221x.....',
+    '......x4321x......',
+    '......x4321x......',
+    '......x9887x......',
+    '......xxxxxx......'
+  ];
+  rows.forEach((row,j)=>{
+    for(let i=0;i<row.length;i++)if(row[i]!=='.'){
+      ctx.fillStyle=row[i]==='x'?'#20172b':palette[parseInt(row[i],16)];
+      ctx.fillRect(i+1,j+1,1,1)
+    }
+  });
+  return c
+}
+// Profil de la cuve en seizièmes de bloc, du fond de la gorge au raccord.
+// Chaque bande ne comporte que les quatre faces visibles, même au creux du bol.
+const hopperProfile=[
+  [0,6.1],[1.7,6.1,0x151128],[1.7,8,0x29233c],[2.25,8,0x9d5436],
+  [4.1,10.2,0x393650],[4.5,10.2,0x707894],[6.1,12.4,0x474763],[6.1,15.6,0x31304c],
+  [6.45,16,0x767f9e],[7.62,16,0xc0d2df],[7.9,15.72,0xe0f3ff],
+  [7.9,14.85,0x8997af],[7.9,14.4,0x2a233e],[7.55,14.4,0x231e35],
+  [7.55,11.38,0x565c77],[7.85,11.38,0xffdb82],[7.85,11.02,0xffba57],
+  [7.85,10.28,0xd66c36],[7.85,9.82,0x502436],[7.25,9.82,0x30253e],
+  [4.46,7.36,0x737e9a],[4.46,6.85,0x413b56],[3,5.48,0x585975],
+  [3,4.7,0xe79546],[2,4.7,0x41273a]
+];
+function meshHopper(k,x,y,z,tile){
+  const dir=hopperDir(tile),down=dir===-L,locked=redPower.has(k);
+  const cx=x+.5,cz=z+.5,light=glow[k]/255;
+  for(let f=2;f<6;f++){
+    const [nx,,nz]=faces[f].n,out=dir===nx+nz*N;
+    for(let n=1;n<hopperProfile.length;n++){
+      const [r,h,rgb]=hopperProfile[n],[r0,h0]=hopperProfile[n-1];
+      const face=h===h0?(r>r0?0:1):h>h0?f^1:f;
+      for(const {i,j} of faces[f].points){
+        const d=(j?r:r0)/16,u=(i*2-1)*d;
+        base.add(cx+nx*d+nz*u,y+(j?h:h0)/16,cz+nz*d-nx*u,-6,i,j,face,1,
+          (rgb>>16)/255,(rgb>>8&255)/255,(rgb&255)/255,light)
+      }
+    }
+    // La marque sur la lèvre permet de repérer la sortie latérale depuis le dessus.
+    if(out)circuitPart(cx+nx*.44,y+.973,cz+nz*.44,nx?.113:.222,.058,nz?.113:.222,0xffbd49);
+    // Trois rectangles plaqués sur la paroi suffisent pour le voyant.
+    function badge(d,v,w,h,color,e=0){
+      for(const {i,j} of faces[f].points){
+        const u=(i-.5)*w;
+        base.add(cx+(nx*d+nz*u)/16,y+(v+(.5-j)*h)/16,cz+(nz*d-nx*u)/16,
+          -6,i,j,f,1,(color>>16)/255,(color>>8&255)/255,(color&255)/255,e)
+      }
+    }
+    badge(7.66,12.9,3.27,2.88,0x262039);
+    badge(7.77,12.9,1.95,1.67,locked?0xff2538:0x2adaca,.46);
+    badge(7.88,13.33,1.21,.43,locked?0xffcf82:0xa1fff0,.66);
+    // Dans une chaîne, prolonger l'arrivée jusqu'au col de cette cuve.
+    const neighbor=get(x+nx,y,z+nz);
+    if(!out&&isHopper(neighbor)&&hopperDir(neighbor)===-nx-nz*N)
+      circuitPart(cx+nx*5/16,y+2.63/16,cz+nz*5/16,(nx?6:3.98)/16,3.98/16,(nz?6:3.98)/16,0x434260)
+  }
+  // Conduit coudé ou droit. Le manchon de cuivre touche la face de destination.
+  const dx=abs(dir)===1?dir:0,dz=down||dx?0:dir/N;
+  function pipe(start,end,size,color){
+    const t=(start+end)/32,length=(end-start)/16,s=size/16;
+    circuitPart(cx+dx*t,y+(down?t:2.63/16),cz+dz*t,dx?length:s,down?length:s,dz?length:s,color)
+  }
+  pipe(down?.24:-2.13,down?4.8:7.78,4.26,0x36324c);
+  pipe(down?.15:6.25,down?1.84:7.85,5.09,0xb95d32);
+  pipe(down?.71:6.53,down?1.38:7.19,5.18,0xffbd58);
+  pipe(down?.02:7.84,down?.16:7.98,3.88,0x1d192c)
+}
 function meshCircuit(k,x,y,z,b){
   const n=redPower.get(k)||0;
   if(b!==REDSTONE){circuitModel(b,x,y,z,n>0,circuitPart);return}
@@ -6180,6 +6303,7 @@ function meshChunk(cx,cz,wetOnly=false){
       }
       if(isRail(tile)){meshRails(loc,tile);continue}
       if(isLadder(tile)){meshLadder(x,y,z,tile);continue}
+      if(isHopper(tile)){meshHopper(loc,x,y,z,tile);continue}
       if(circuitPiece(tile)){meshCircuit(loc,x,y,z,tile);continue}
       if(isPiston(tile)&&tile>=PISTON_HEAD){
         const dir=pistonDir(tile),[dx,dy,dz]=faces[dir].n;
@@ -7132,7 +7256,7 @@ function drawWeapon(id,day,t,aspect){
 let heldMesh={},lastItem=0,swing=-1;
 function heldItem(day,t,aspect){
  const id=hotbar[selected];
- if(!id||itemNames[id]||isPanel(id)||isLadder(id)||isRail(id)||isDetector(id))return;
+ if(!id||itemNames[id]||isPanel(id)||isLadder(id)||isRail(id)||isDetector(id)||isHopper(id))return;
  if(id!==lastItem){
    lastItem=id;
    if(plant(id)){
@@ -7278,7 +7402,7 @@ $('#brand').append(sign());
 // leurs icônes dans les couches libres de l'atlas (256 couches sur mobile).
 const lootTiles=new Map(),atlasTiles=tiles.slice();
 let lootLayer=TRAP_SHELL+1;
-for(const id of [...itemIds,...palette.filter(b=>plant(b)||isPanel(b))]){
+for(const id of [...itemIds,...palette.filter(b=>plant(b)||isPanel(b)||isHopper(b))]){
   const icon=blockIcon(id);
   const c=canvas(16),ctx=c.getContext('2d');
   ctx.imageSmoothingEnabled=false;
@@ -7328,6 +7452,7 @@ const recipes=(()=>{
   hand(stations,36,1,[[8,8],[8,8]]);
   bench(stations,37,1,[[3,3,3],[3,0,3],[0,3,0]]);
   bench(stations,44,1,[[8,102,8],[8,0,8],[8,8,8]]);
+  bench(stations,HOPPER,1,[[IRON_INGOT,0,IRON_INGOT],[IRON_INGOT,CHEST,IRON_INGOT],[0,IRON_INGOT,0]]);
 
   // Fibres, tissage et petits soins.
   for(const herb of bladeTypes)hand(materials,101,2,[[herb]]);
@@ -7473,6 +7598,20 @@ const repairMat=id=>id===BOW?102:id===CROSSBOW||id===LIGHTER?104:id>=136?[104,10
 const forgeFuels={103:40,[COAL]:40,5:10,8:5,14:5,100:3};
 const fuelOrder=[COAL,103,8,14,100,5];
 const kilnRecipe=input=>recipes.find(r=>r.station===KILN&&r.pattern[0][0]===input);
+const kilnProducts=new Set(recipes.filter(r=>r.station===KILN).map(r=>r.out));
+const kilnSlots=['input','fuel','output'];
+function kilnItem(slot,id){
+  return slot==='input'?!!kilnRecipe(id):slot==='fuel'?!!forgeFuels[id]:kilnProducts.has(id)
+}
+function kilnRoom(box,slot,id){
+  const pile=box?.[slot];
+  return !pile?hopperStack:pile.id===id?hopperStack-pile.n:0
+}
+function changeKilnPile(box,slot,id,n){
+  const count=(box[slot]?.n||0)+n;
+  if(count)box[slot]={id,n:count};
+  else delete box[slot]
+}
 let creativeOvens={},kilnClock=0;
 const ovens=()=>world?.survival?world.pack.ovens:creativeOvens;
 const kilnEpsilon=1e-8;
@@ -7508,7 +7647,7 @@ function protectionScore(gear=wornGear()){
   return sum
 }
 function newPack(){
-  return {items:{5:6},bar:[5,0,0,0,0,0,0,0,0],wear:{},...readOutfit(),guard:50,cocked:false,bins:{},privateBins:{},ovens:{}}
+  return {items:{5:6},bar:[5,0,0,0,0,0,0,0,0],wear:{},...readOutfit(),guard:50,cocked:false,bins:{},privateBins:{},ovens:{},kilnBins:{}}
 }
 // Les quantités privées sont incluses dans le total du coffre. Un dépôt
 // du joueur augmente uniquement le total, même si les objets sont identiques.
@@ -7545,6 +7684,10 @@ function validPack(raw,blocks){
   Object.assign(p,readOutfit(raw,p.items));
   p.guard=floor(number(raw.guard,0,99,50));
   for(const [k,id] of blocks){
+    if(isHopper(id)&&raw.bins?.[k]){
+      const box=p.bins[k]={};
+      for(const [item,n] of Object.entries(readItems(raw.bins[k])))addToHopper(box,+item,n)
+    }
     if(id===CHEST&&raw.bins?.[k]){
       const box=p.bins[k]=readItems(raw.bins[k]);
       if(raw.privateBins?.[k]){
@@ -7554,7 +7697,15 @@ function validPack(raw,blocks){
       }
     }
     if(isArrowTrap(id))stockTrap({pack:p},k,raw.bins?.[k]?.[ARROW]);
-    if(id!==KILN||!raw.ovens?.[k])continue;
+    if(id!==KILN)continue;
+    const stored=raw.kilnBins?.[k];
+    if(stored)for(const slot of kilnSlots){
+      const pile=stored[slot];
+      if(!Number.isInteger(pile?.id)||!kilnItem(slot,pile.id)||!Number.isInteger(pile.n)||pile.n<1)continue;
+      const box=p.kilnBins[k]??={};
+      box[slot]={id:pile.id,n:min(hopperStack,pile.n)}
+    }
+    if(!raw.ovens?.[k])continue;
     const q=raw.ovens[k],r=kilnRecipe(q.input);
     if(!r||r.out!==q.out)continue;
     const left=floor(number(q.left,0,999,0)),old=q.version!==2;
@@ -7562,6 +7713,10 @@ function validPack(raw,blocks){
     const oven=p.ovens[k]={version:2,input:q.input,out:r.out,left,time:left?number(q.time,0,r.time,r.time):0,
       heat,fuel:Number.isInteger(q.fuel)&&forgeFuels[q.fuel]?q.fuel:103,paid:left?floor(number(q.paid,0,3996,0)):0};
     if(left&&(old||q.legacy===true))oven.legacy=true
+    if(q.auto===true&&left===1&&!oven.legacy&&kilnRoom(p.kilnBins[k],'output',r.out)>=r.n){
+      oven.auto=true;
+      p.kilnBins[k]??={}
+    }
   }
   return p
 }
@@ -7607,6 +7762,7 @@ function fixItem(id){
 }
 function switchMode(survival){
   if(world.survival===survival)return;
+  freightEffects.length=0;
   save();
   for(const key of Object.keys({...world.pack.ovens,...creativeOvens}))markFluid(+key,true,false);
   world.survival=survival;
@@ -7617,6 +7773,8 @@ function switchMode(survival){
   tutorialEnd=0;resetHunt();save()
 }
 function nearStation(id,prefer=-1){
+  // Un entonnoir s'ouvre uniquement quand le joueur le vise explicitement.
+  if(id===CHEST&&isHopper(cells[prefer]))id=cells[prefer];
   if(id===CHEST&&prefer?.id===CARGO){
     const p=wagonAt(prefer);
     return trainOf(prefer)&&hypot(p.x-avatar.x,p.y-avatar.y,p.z-avatar.z)<=6.8?prefer:-1
@@ -7624,6 +7782,7 @@ function nearStation(id,prefer=-1){
   const {x,y,z}=avatar;
   const near=k=>cells[k]===id&&((k&255)-B+.5-x)**2+((k>>16)-y)**2+((k>>8&255)-B+.5-z)**2<=36;
   if(near(prefer))return prefer;
+  if(isHopper(id))return -1;
   let found=-1,best=37;
   for(let i=floor(x)-6;i<=floor(x)+6;i++)for(let j=floor(y)-6;j<=floor(y)+6;j++)
     for(let k=floor(z)-6;k<=floor(z)+6;k++){
@@ -7678,7 +7837,7 @@ function craftRecipe(r,count=1){
 function releaseStation(k,refund=adjust){
   delete creativeOvens[k];
   if(!world?.pack)return;
-  const p=world.pack,box=p.bins[k],q=p.ovens[k];
+  const p=world.pack,box=p.bins[k],q=p.ovens[k],stores=p.kilnBins[k];
   if(box){
     for(const [id,n] of Object.entries(box))refund(+id,n);
     delete p.bins[k];delete p.privateBins[k]
@@ -7687,7 +7846,11 @@ function releaseStation(k,refund=adjust){
     if(q.left)stopKiln(k,p.ovens,refund);
     delete p.ovens[k]
   }
-  if(box||q)refreshBelt()
+  if(stores){
+    for(const {id,n} of Object.values(stores))refund(id,n);
+    delete p.kilnBins[k]
+  }
+  if(box||q||stores)refreshBelt()
 }
 function chestOwner(k){
   if(world.pack.privateBins[k])return villagePeople[hamlet?.chests?.get(k)]
@@ -7702,7 +7865,9 @@ function transferStock(k,id,take,all,privateStack){
   const theft=take&&(privateStack??(owned>0&&!mine));
   const available=take?(theft?owned:mine):stock(id)-(reserved?1:0);
   if(available<=0)return false;
-  const n=(all?available:1)*(take?1:-1);
+  const count=all?available:1;
+  const n=take?count:-min(count,isHopper(cells[k])?hopperRoom(box,id):count);
+  if(!n)return false;
   adjust(id,n);box[id]=(box[id]||0)-n;
   if(!box[id])delete box[id];
   if(theft){
@@ -7730,11 +7895,28 @@ function fireKiln(r,k,fuelId,count){
   if(!recipes.includes(r)||r.station!==KILN||!Number.isInteger(count)||count<=0||count>kilnLimit(r,k,fuelId))return false;
   if(!world.survival&&k<0){pinItem(r.out);return true}
   if(nearStation(KILN,k)!==k||k<0)return false;
+  return startKilnBatch(r,k,fuelId,count,false)
+}
+// Un lot automatique réserve la place du résultat avant d'entamer le combustible.
+function tryAutoKiln(k){
+  if(!world.survival||cells[k]!==KILN||ovens()[k]?.left)return false;
+  const box=world.pack.kilnBins[k],r=box?.input&&kilnRecipe(box.input.id);
+  if(!r||kilnRoom(box,'output',r.out)<r.n)return false;
+  return startKilnBatch(r,k,box.fuel?.id||103,1,true)
+}
+function startKilnBatch(r,k,fuelId,count,auto){
   const list=ovens(),power=forgeFuels[fuelId],heat=list[k]?.heat||0;
   const input=r.pattern[0][0],seconds=count*r.time;
   const units=Math.ceil(max(0,seconds-heat-kilnEpsilon)/power);
-  if(world.survival){adjust(input,-count);if(units)adjust(fuelId,-units)}
+  if(auto){
+    const box=world.pack.kilnBins[k];
+    if(units>(box.fuel?.n||0))return false;
+    changeKilnPile(box,'input',input,-count);
+    if(units)changeKilnPile(box,'fuel',fuelId,-units)
+  }else if(world.survival){adjust(input,-count);if(units)adjust(fuelId,-units)}
   list[k]={version:2,input,out:r.out,left:count,heat:max(0,heat+units*power-seconds),time:r.time,fuel:fuelId,paid:units};
+  if(auto)list[k].auto=true;
+  changed=true;
   markFluid(k,true,false);
   return true
 }
@@ -7746,7 +7928,7 @@ function stopKiln(k,list=ovens(),refund=adjust){
     if(unused)refund(q.fuel,unused);
     refund(q.input,q.left)
   }
-  q.heat=heat;q.left=q.paid=q.time=0;delete q.legacy;
+  q.heat=heat;q.left=q.paid=q.time=0;delete q.legacy;delete q.auto;
   markFluid(+k,true,false)
 }
 // Les cuissons avancent même avec le four ouvert, indépendamment du rythme du rendu.
@@ -7758,22 +7940,38 @@ function syncKilnClock(){
 }
 function stepKilns(dt){
   if(!world||!Number.isFinite(dt)||dt<=0)return;
-  for(const [key,q] of Object.entries(ovens())){
-    if(!q.left)continue;
-    if(cells[+key]!==KILN){releaseStation(+key);continue}
-    const r=kilnRecipe(q.input);
-    q.time-=dt;
-    if(q.time>kilnEpsilon)continue;
-    const done=min(q.left,1+floor((kilnEpsilon-q.time)/r.time));
-    q.left-=done;q.time=q.left?q.time+done*r.time:0;
-    if(world.survival){adjust(r.out,done*r.n);refreshBelt()}
-    if(!q.left){
-      q.paid=0;delete q.legacy;markFluid(+key,true,false);
-      if(!dialog)toast('Cuisson terminée · '+itemName(r.out),1900);
-      else if(dialog==='inventory')showCraftMessage('Cuisson terminée · '+itemName(r.out))
+  let repaint=false;
+  for(const [key,job] of Object.entries(ovens())){
+    if(!job.left)continue;
+    const k=+key;
+    if(cells[k]!==KILN){releaseStation(k);continue}
+    let remaining=dt,q=job;
+    while(remaining>0){
+      const r=kilnRecipe(q.input);
+      q.time-=remaining;
+      if(q.time>kilnEpsilon)break;
+      const done=min(q.left,1+floor((kilnEpsilon-q.time)/r.time));
+      remaining=-q.time-(done-1)*r.time;
+      q.left-=done;q.time=q.left?q.time+done*r.time:0;
+      if(q.auto){
+        changeKilnPile(world.pack.kilnBins[k],'output',r.out,done*r.n);
+        changed=true;
+        if(dialog==='inventory'&&craftView.tab==='kiln'&&craftView.k===k)repaint=true
+      }else{
+        if(world.survival){adjust(r.out,done*r.n);refreshBelt()}
+        if(dialog==='inventory'&&craftView.tab!=='book')repaint=true;
+        if(!q.left){
+          if(!dialog)toast('Cuisson terminée · '+itemName(r.out),1900);
+          else if(dialog==='inventory')showCraftMessage('Cuisson terminée · '+itemName(r.out))
+        }
+      }
+      if(q.left)break;
+      q.paid=0;delete q.legacy;delete q.auto;
+      if(!tryAutoKiln(k)){markFluid(k,true,false);break}
+      q=ovens()[k]
     }
-    if(dialog==='inventory'&&craftView.tab!=='book')paintCraft()
   }
+  if(repaint)paintCraft();
   if(dialog==='inventory'&&craftView.tab==='kiln')kilnProgress()
 }
 
@@ -8398,7 +8596,7 @@ function choose(i){
  }
  $('#blockName').textContent=itemName(id);
  const holder=$('#heldTool');holder.replaceChildren();
- if(isRail(id)||isLadder(id)||isPanel(id)||isDetector(id)||itemNames[id]&&!handModel(id))holder.append(blockIcon(id))
+ if(isRail(id)||isLadder(id)||isPanel(id)||isDetector(id)||isHopper(id)||itemNames[id]&&!handModel(id))holder.append(blockIcon(id))
 }
 function belowGround(){
   const {x,y,z}=avatar;
@@ -8470,7 +8668,7 @@ function showStats(){
  const seen=available&&!vehicle?observeAnimal():null;
  const conductor=available&&hit&&conductsDust(hit.b)?index(hit.x,hit.y,hit.z):-1;
  const bridge=conductor>=0?redPower.get(conductor)??bridgeLevel(conductor):-1;
- const machine=available&&hit&&(isArrowTrap(hit.b)||bridge>=0||isPanel(hit.b)||isPiston(hit.b)||circuitPiece(hit.b)||hit.b===RED_LAMP||hit.b===RED_BLOCK||isRail(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight');
+ const machine=available&&hit&&(isHopper(hit.b)||isArrowTrap(hit.b)||bridge>=0||isPanel(hit.b)||isPiston(hit.b)||circuitPiece(hit.b)||hit.b===RED_LAMP||hit.b===RED_BLOCK||isRail(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight');
  const onRungs=available&&(ladder||isLadder(hit?.b));
  label.hidden=!seen&&!machine&&!onRungs&&!vehicle;
  if(vehicle){
@@ -8481,10 +8679,10 @@ function showStats(){
  if(machine){
    const k=index(hit.x,hit.y,hit.z),b=circuitType(hit.b),trigger=fine?'Clic droit':'↔';
    const level=redPower.get(isDoor(b)?doorBase(k):isPiston(b)&&b>=PISTON_HEAD?pistonPartner(k):k)||0;
-   const caption=isArrowTrap(b)?trapCaption(k,trigger):bridge>=0?(redPower.has(k)?'Bloc alimenté · ':'Pont de redstone · ')+bridge+'/15':
+   const caption=isHopper(b)?hopperCaption(k):isArrowTrap(b)?trapCaption(k,trigger):bridge>=0?(redPower.has(k)?'Bloc alimenté · ':'Pont de redstone · ')+bridge+'/15':
      isPanel(b)?(level?(isHatch(b)?'Trappe':'Porte')+' alimentée · '+level+'/15':panelMaterial(b)?itemName(b)+' · Redstone requise':trigger+(panelOpen(b)?' · Fermer':' · Ouvrir')):
      isPiston(b)?(level?'Piston alimenté · '+level+'/15':trigger+' · Actionner le piston'):
-     isRail(b)?(isCart(hotbar[selected])?trigger+' · Poser le wagon':isTurnout(b)?turnoutCaption(k,trigger):b===RAIL&&[LEVER,TURNOUT].includes(hotbar[selected])?trigger+' · Installer un aiguillage':itemName(b)+(b===RAIL?'':level?' · Actif':' · Inactif')):
+      isRail(b)?(isCart(hotbar[selected])?trigger+' · Poser le wagon':hotbar[selected]===HOPPER?trigger+' · Installer un chargeur':isTurnout(b)?turnoutCaption(k,trigger):b===RAIL&&[LEVER,TURNOUT].includes(hotbar[selected])?trigger+' · Installer un aiguillage':itemName(b)+(b===RAIL?'':level?' · Actif':' · Inactif')):
      b===REDSTONE?'Redstone · '+level+'/15':
      b===PLATE?(level?'Plaque de pression · 15/15':'Plaque de pression · Marche dessus'):
      isDetector(b)?detectorCaption(k,trigger,level):
@@ -9041,7 +9239,11 @@ function stepTrains(dt){
     }
     tr.waiting=false;
     const crossed=tr.cars[0].k!==positions[0].k;
-    for(let i=0;i<positions.length;i++)Object.assign(tr.cars[i],positions[i]);
+    for(let i=0;i<positions.length;i++){
+      const car=tr.cars[i];
+      if(car.id===CARGO&&car.k!==positions[i].k)car.freightWait=0;
+      Object.assign(car,positions[i])
+    }
     if(crossed)clickRails(tr.cars[0]);
     if(tr.running){
       motor.fuel=max(0,motor.fuel-dt);
@@ -9063,7 +9265,10 @@ function trainStatus(tr,onFoot=false){
 function wagonCaption(car){
   const key=fine?'Clic droit':'↔';
   if(car.id===CART)return key+' · Monter dans le wagon';
-  if(car.id===CARGO)return key+' · Ouvrir le wagon-coffre';
+  if(car.id===CARGO){
+    const count=Object.values(car.cargo).reduce((a,b)=>a+b,0);
+    return key+' · Wagon-coffre · '+(count?count+' objet'+(count>1?'s':''):'Vide')
+  }
   return 'Moteur · '+Math.ceil(car.fuel)+' s · '+key+(coalFuel(hotbar[selected])?' +40 s':trainOf(car).running?' · Arrêter':' · Démarrer')
 }
 function snapshotTrains(){
@@ -9081,7 +9286,10 @@ function validTrains(raw,blocks){
       taken.add(c.k);
       const car={id:c.id,k:c.k,dir:c.dir,t:Number.isFinite(c.t)?clamp(c.t,0,1):.5,
         fuel:c.id===ENGINE&&Number.isFinite(c.fuel)?clamp(c.fuel,0,1200):0,aboard:c.id===CART&&c.aboard===true};
-      if(c.id===CARGO)car.cargo=readItems(c.cargo);
+      if(c.id===CARGO){
+        car.cargo=readItems(c.cargo);
+        if(c.freightWait>0)car.freightWait=number(c.freightWait,0,hopperPeriod,0)
+      }
       cars.push(car)
     }
     if(cars.length)clean.push({cars,sign:tr.sign===-1?-1:1,running:tr.running===true,brake:tr.brake!==false,
@@ -9380,7 +9588,7 @@ function releaseHand(){
 }
 function canMine(id,tool){
   if(liquid(id)){toast('Utilise un seau vide sur la source.',1500);return false}
-  const tier=id===OBSIDIAN?4:id===26?3:id===25||id===RED_ORE||id===IRON_ORE?2:
+  const tier=id===OBSIDIAN?4:id===26?3:id===25||id===RED_ORE||id===IRON_ORE?2:isHopper(id)?1:
     isPanel(id)&&panelMaterial(id)===1||[3,11,21,29,38,39,40,42,COAL_ORE,SANDSTONE,REDROCK,OCHRE].includes(id)?1:0;
   if(tier&&(toolType(tool)!==0||rankOf(tool)<tier)){
     toast(itemName(116+4*tier)+' requise ou mieux · C pour fabriquer',1800);return false
@@ -9434,44 +9642,258 @@ function dropMinedBlocks(list,contents){
   for(const [id,n] of contents)main.stacks.set(id,(main.stacks.get(id)||0)+n);
   for(const p of columns.values())dropLoot({...p,y:p.y+.1,items:[...p.stacks]})
 }
-function drawLootCube(id,x,y,z,angle){
-  const c=cos(angle),s=sin(angle);
+function drawLootCube(id,x,y,z,angle,scale=1){
+  const c=cos(angle),s=sin(angle),size=.32*scale;
   for(let f=0;f<6;f++){
     const tile=faceTile(id,f);
     for(const {p,i,j} of faces[f].points){
-      const u=(p[0]-.5)*.32,v=(p[2]-.5)*.32;
-      live.add(x+c*u+s*v,y+(p[1]-.5)*.32,z-s*u+c*v,tile,i,j,f,1.05,1,1,1,.35)
+      const u=(p[0]-.5)*size,v=(p[2]-.5)*size;
+      live.add(x+c*u+s*v,y+(p[1]-.5)*size,z-s*u+c*v,tile,i,j,f,1.05,1,1,1,.35)
     }
   }
 }
+// La réserve utilise les mêmes identifiants et sauvegardes que les coffres.
+function hopperRoom(box,id){
+  if(box?.[id])return max(0,hopperStack-box[id]);
+  return !box||Object.keys(box).length<hopperSlots?hopperStack:0
+}
+function addToHopper(box,id,n){
+  const count=min(n,hopperRoom(box,id));
+  if(count)box[id]=(box[id]||0)+count;
+  return count
+}
+function hopperOutput(k){
+  const d=hopperDir(cells[k]);
+  if(d===-L?k<L:!canStep(k,d))return -1;
+  const q=k+d;
+  return cells[q]===CHEST||cells[q]===KILN||isHopper(cells[q])?q:-1
+}
+// La caisse dépasse le rail d'un peu plus d'un bloc. Laisser le passage
+// libre sous la sortie verticale, ou charger depuis le bord du quai.
+function loadingRail(k){
+  const d=hopperDir(cells[k]);
+  if(d===-L)return !obstructs(cells[k-L])&&isRail(cells[k-2*L])?k-2*L:-1;
+  return canStep(k,d)&&isRail(cells[k+d])?k+d:-1
+}
+function cargoAt(rail){
+  for(const tr of trains)for(const car of tr.cars)if(car.id===CARGO&&car.k===rail)return car
+}
+function hopperDirection(k){
+  const dir=hopperDir(cells[k]);
+  return dir===-L?'Bas':sideNames[sides.indexOf(dir)]
+}
+const kilnInlet=(k,q)=>q===k-L?'input':'fuel';
+function hopperAccepts(k,q,id){
+  if(cells[q]===KILN){
+    const slot=kilnInlet(k,q);
+    return kilnItem(slot,id)&&kilnRoom(world.pack.kilnBins[q],slot,id)>0
+  }
+  const box=world.pack.bins[q];
+  return isHopper(cells[q])?hopperRoom(box,id)>0:(box?.[id]||0)<99999999
+}
+function hopperStatus(k){
+  const q=hopperOutput(k);
+  if(redPower.has(k))return ['Pause redstone','off'];
+  const rail=loadingRail(k);
+  if(rail>=0)return [cargoAt(rail)?'Vers le wagon-coffre':'En attente du wagon',''];
+  if(q<0)return ['Sortie non reliée','empty'];
+  if(isHopper(cells[q])&&redPower.has(q))return ['Entonnoir suivant en pause','empty'];
+  const waiting=Object.keys(world.pack.bins[k]||{}).map(Number);
+  if(cells[q]===KILN){
+    const slot=kilnInlet(k,q);
+    if(waiting.length&&!waiting.some(id=>hopperAccepts(k,q,id))){
+      if(waiting.some(id=>kilnItem(slot,id)))return ['Entrée du four occupée','empty'];
+      return [slot==='input'?'Matière à cuire requise':'Combustible requis','empty']
+    }
+    return [slot==='input'?'Four · Matière à cuire':'Four · Combustible','']
+  }
+  if(waiting.length&&!waiting.some(id=>hopperAccepts(k,q,id)))
+    return [isHopper(cells[q])?'Entonnoir suivant saturé':'Coffre saturé','empty'];
+  return [cells[q]===CHEST?'Vers le coffre':'Vers un entonnoir','']
+}
+function hopperCaption(k){
+  const count=Object.values(world.pack.bins[k]||{}).reduce((a,b)=>a+b,0);
+  const [status]=hopperStatus(k);
+  return (isRail(cells[k+L])?'Déchargement':'Entonnoir')+' · '+hopperDirection(k)+' · '+status+(count?' · '+count+' en attente':'')
+}
+function hopperSource(k){
+  if(isRail(cells[k+L]))return 'Décharge les wagons-coffres sur le rail du dessus.';
+  if(cells[k+L]===CHEST)return 'Prélève dans le coffre du dessus.';
+  if(cells[k+L]===KILN)return 'Récupère les produits finis du four.';
+  if(cells[k+L]===HOPPER)return 'Alimenté par l’entonnoir du dessus.';
+  return 'Recueille les objets tombés dans la cuve.'
+}
+function planHopperIntake(k,q){
+  const above=k+L,p=world.pack;
+  if(cells[above]===KILN){
+    const pile=p.kilnBins[above]?.output;
+    return pile&&hopperRoom(p.bins[k],pile.id)?pile.id:0
+  }
+  if(cells[above]!==CHEST||!p.bins[above])return 0;
+  return intakeItem(k,q,p.bins[above],p.privateBins[above])
+}
+function intakeItem(k,q,source,privateStock){
+  for(const key of Object.keys(source)){
+    const id=+key;
+    if(source[id]<=(privateStock?.[id]||0)||!hopperRoom(world.pack.bins[k],id))continue;
+    // Laisser dans le coffre ce que cette face du four ne peut pas traiter.
+    if(cells[q]===KILN&&!kilnItem(kilnInlet(k,q),id))continue;
+    return id
+  }
+  return 0
+}
+function moveFreight(car,k,id,loading){
+  const bins=world.pack.bins,box=bins[k]??={};
+  const from=loading?box:car.cargo,to=loading?car.cargo:box;
+  if(!--from[id])delete from[id];
+  to[id]=(to[id]||0)+1;
+  freightEffects.push({rail:car.k,k,id,loading,age:0});
+  changed=true
+}
+function loadCargo(car,k){
+  if(!hoppers.has(k)||redPower.has(k)||loadingRail(k)!==car.k)return false;
+  const box=world.pack.bins[k];
+  if(!box)return false;
+  for(const key of Object.keys(box)){
+    if(!box[key]||car.cargo[key]>=99999999)continue;
+    moveFreight(car,k,+key,true);
+    return true
+  }
+  return false
+}
+// Chaque voiture a son propre délai sur le rail qu'elle occupe. Même à
+// 8 blocs/s, deux wagons consécutifs ont chacun le temps d'échanger un objet.
+function stepFreight(dt){
+  for(const tr of trains)for(const car of tr.cars){
+    if(car.id!==CARGO)continue;
+    // Conserver la fraction d'image au-delà du délai pour tenir la cadence à l'arrêt.
+    const wait=car.freightWait>0?car.freightWait-dt:0;
+    if(wait>1e-8){car.freightWait=wait;continue}
+    if(car.freightWait)car.freightWait=0;
+    const rail=car.k,below=rail-L;
+    let unloaded=false;
+    if(hoppers.has(below)&&!redPower.has(below)){
+      const id=intakeItem(below,hopperOutput(below),car.cargo);
+      if(id){moveFreight(car,below,id,false);unloaded=true}
+    }
+    let loaded=loadCargo(car,rail+2*L);
+    if(!loaded)for(const d of sides){
+      if(canStep(rail,d)&&loadCargo(car,rail+d)){loaded=true;break}
+    }
+    if(loaded||unloaded)car.freightWait=hopperPeriod+min(0,wait)
+  }
+}
+function stepHoppers(dt){
+  if(!world.survival)return;
+  for(let i=freightEffects.length-1;i>=0;i--){
+    if((freightEffects[i].age+=dt)>=.28)freightEffects.splice(i,1)
+  }
+  hopperClock+=dt;
+  if(hopperClock+1e-8>=hopperPeriod){
+    hopperClock=max(0,hopperClock-hopperPeriod);
+    stepFixedHoppers()
+  }
+  if(trains.length)stepFreight(dt)
+}
+function stepFixedHoppers(){
+  const {bins,kilnBins}=world.pack,moves=[],pulls=[];
+  // Décider des sorties avant d'écrire. Un objet ne parcourt qu'un maillon
+  // par étape, quel que soit l'ordre de construction de la chaîne.
+  for(const k of hoppers){
+    if(redPower.has(k))continue;
+    const q=hopperOutput(k);
+    const item=planHopperIntake(k,q);
+    if(item)pulls.push([k,item]);
+    if(!bins[k]||q<0||isHopper(cells[q])&&redPower.has(q))continue;
+    for(const key of Object.keys(bins[k])){
+      if(!hopperAccepts(k,q,+key))continue;
+      moves.push([k,q,+key]);break
+    }
+  }
+  for(const [k,q,id] of moves){
+    // Deux entonnoirs peuvent avoir choisi la dernière place disponible.
+    if(!hopperAccepts(k,q,id))continue;
+    if(cells[q]===KILN){
+      changeKilnPile(kilnBins[q]??={},kilnInlet(k,q),id,1);
+      tryAutoKiln(q)
+    }else{
+      const dest=bins[q]??={};
+      dest[id]=(dest[id]||0)+1
+    }
+    if(!--bins[k][id])delete bins[k][id];
+    changed=true
+  }
+  for(const [k,id] of pulls){
+    const source=k+L;
+    if(!addToHopper(bins[k]??={},id,1))continue;
+    if(cells[source]===KILN){
+      changeKilnPile(kilnBins[source],'output',id,-1);
+      tryAutoKiln(source)
+    }else if(!--bins[source][id])delete bins[source][id];
+    changed=true
+  }
+}
+function collectInHopper(p,dt){
+  const y=Math.round(p.y);
+  if(p.vy||abs(y-p.y)>.001||y<1)return false;
+  const k=index(floor(p.x),y-1,floor(p.z));
+  if(!hoppers.has(k)||redPower.has(k))return false;
+  const drops=lootFor(p),box=world.pack.bins[k]??={};
+  if(!drops.some(([id])=>hopperRoom(box,id)))return false;
+  p.sink=min(1,(p.sink||0)+dt/.22);
+  if(p.sink<1)return true;
+  const left=[];
+  for(const [id,n] of drops){
+    const rest=n-addToHopper(box,id,n);
+    if(rest)left.push([id,rest])
+  }
+  // Seul le reliquat reste au sol, avec son délai de disparition initial.
+  p.items=left;p.kind='block';p.burnt=p.drowned=false;p.sink=0;
+  changed=true;
+  return true
+}
 function drawGroundLoot(camera,t){
-  if(!world.survival||!groundLoot.length)return;
+  if(!world.survival||!groundLoot.length&&!freightEffects.length)return;
   const c=cos(camera.yaw),s=sin(camera.yaw),up=cos(camera.pitch),tilt=sin(camera.pitch);
+  function drawItem(id,x,y,z,angle,scale){
+    const tile=lootTiles.get(id),size=(id===108?.30:.40)*scale;
+    if(tile===undefined){drawLootCube(id,x,y,z,angle,scale);return}
+    for(const {i,j} of faces[2].points){
+      const u=(i-.5)*size,v=(.5-j)*size;
+      live.add(x+c*u-s*tilt*v,y+up*v,z+s*u+c*tilt*v,tile,i,j,6,1.08,1,1,1,.48)
+    }
+  }
+  // Le transfert est déjà enregistré. Cette animation ne crée aucun butin ramassable.
+  for(const {rail,k,id,loading,age} of freightEffects){
+    if(!hoppers.has(k)||!isRail(cells[rail]))continue;
+    const x=(rail&255)-B+.5,y=rail>>16,z=(rail>>8&255)-B+.5;
+    if((x-camera.x)**2+(z-camera.z)**2>40**2)continue;
+    const f=smooth(0,.28,age),side=loading&&k!==rail+2*L;
+    const d=side?k-rail:0,run=.61*(1-f);
+    const h=side?.38+sin(PI*f)*.35:loading?1.98-.87*f:1.04-1.10*f;
+    drawItem(id,x+railX(d)*run,y+h,z+railZ(d)*run,t*4,.95-.65*f*f)
+  }
   for(const p of groundLoot){
     const dx=p.x-camera.x,dy=p.y-camera.y,dz=p.z-camera.z;
     if(dx*dx+dy*dy+dz*dz>40**2||up*(dx*s-dz*c)+dy*tilt<-1)continue;
     const drops=lootFor(p),phase=t*3+p.x+p.z,count=min(3,drops.length);
-    if(!p.vy)box(p.x,p.y+.012,p.z,.35*count,.008,.28,0x21182e,-camera.yaw,-4,.32);
+    const sink=smooth(0,1,p.sink||0),scale=1-.75*sink;
+    const x=mix(p.x,floor(p.x)+.5,sink),z=mix(p.z,floor(p.z)+.5,sink);
+    if(!p.vy&&!p.sink)box(x,p.y+.012,z,.35*count,.008,.28,0x21182e,-camera.yaw,-4,.32);
     // Disposer les ressources côte à côte, lisibles même en regardant à ses pieds.
     for(let n=0;n<count;n++){
       // Garder le coffre visible et faire défiler son contenu par paires.
       const slot=drops.length>3&&n?1+(n-1+2*floor(p.age/2))%(drops.length-1):n;
-      const id=drops[slot][0],tile=lootTiles.get(id),offset=(n-(count-1)/2)*.42;
-      const h=.29+.04*sin(phase+n*2),size=id===108?.30:.40;
-      if(tile===undefined){
-        drawLootCube(id,p.x+c*offset,p.y+h,p.z+s*offset,p.age*1.35+p.x+p.z+n);
-        continue
-      }
-      for(const {i,j} of faces[2].points){
-        const u=offset+(i-.5)*size,v=(.5-j)*size;
-        live.add(p.x+c*u-s*tilt*v,p.y+h+up*v,p.z+s*u+c*tilt*v,tile,i,j,6,1.08,1,1,1,.48)
-      }
+      const offset=(n-(count-1)/2)*.42*scale,h=.29+.04*sin(phase+n*2)-sink*.63;
+      drawItem(drops[slot][0],x+c*offset,p.y+h,z+s*offset,p.age*1.35+p.x+p.z+n,scale)
     }
   }
 }
 const pickupReceipt={last:-1,count:0,items:new Map()};
 function stepGroundLoot(dt){
-  if(!world.survival||!groundLoot.length)return;
+  if(!world.survival)return;
+  if(hoppers.size||freightEffects.length)stepHoppers(dt);
+  if(!groundLoot.length)return;
   const totals=pickupReceipt.items;
   let source;
   for(let i=groundLoot.length-1;i>=0;i--){
@@ -9492,6 +9914,11 @@ function stepGroundLoot(dt){
       }
     }
     if(p.y<0){groundLoot.splice(i,1);continue}
+    if(hoppers.size&&collectInHopper(p,dt)){
+      if(p.items?.length===0)groundLoot.splice(i,1);
+      continue
+    }
+    p.sink=0;
     if(p.age<.65||abs(p.y-avatar.y)>1.1||(p.x-avatar.x)**2+(p.z-avatar.z)**2>1.25**2)continue;
     if(!sight({x:avatar.x,y:avatar.y+.85,z:avatar.z},p.x,p.y+.28,p.z))continue;
     // Regrouper les ramassages rapprochés à l'écran. Seul le lot qui vient
@@ -9589,7 +10016,7 @@ function sourceHint(id){
   if(id===SENSOR_RAIL)return 'Émet un signal de redstone au passage de chaque wagon. Essaie une lampe à côté.';
   if(id===CART)return 'Pose les wagons sur des rails voisins pour les atteler. À pied, marche contre une extrémité du convoi pour le pousser sans charbon. Clic droit pour monter, Z et S pour rouler, Espace pour freiner, Maj pour sortir.';
   if(id===ENGINE)return 'Un clic droit avec du charbon ou du charbon de bois donne 40 s de marche. Sans charbon en main, un clic droit arrête ou relance le moteur. Maj + clic droit inverse le sens.';
-  if(id===CARGO)return 'Pose-le sur un rail voisin pour l’atteler. Clic droit pour ranger des ressources en Survie. Clic gauche pour récupérer le wagon et sa cargaison.';
+  if(id===CARGO)return 'Pose-le sur un rail voisin pour l’atteler. En Survie, un entonnoir au-dessus de la voie le charge et un entonnoir sous le rail le décharge, même en marche.';
   if(isLadder(id))return 'À l’établi, dispose sept bâtons en H pour obtenir trois échelles. Fixe-les sur un mur, l’une au-dessus de l’autre. Place le dernier barreau juste sous la trappe.';
   if(isHatch(id))return (hatchMaterial(id)?'Ouverture par redstone uniquement.':'Clic droit ou ↔ pour ouvrir et fermer. Accepte aussi la redstone.')+' Vise le haut ou le bas du côté d’un bloc pour régler sa hauteur. Deux trappes identiques côte à côte s’ouvrent ensemble.';
   if(isDoor(id))return (doorMaterial(id)?'Ouverture par redstone uniquement.':'Clic droit ou ↔ pour ouvrir et fermer. Accepte aussi la redstone.')+' Prévois deux cases en hauteur. Deux portes identiques côte à côte forment une entrée double.';
@@ -9647,6 +10074,7 @@ function sourceHint(id){
   if(id===BENCH)return 'Pose cet établi puis approche-toi pour accéder à la grille 3 × 3.';
   if(id===KILN)return 'Pose ce four et clique dessus avec le bouton droit pour cuire tes matériaux.';
   if(id===CHEST)return 'Pose le coffre puis utilise le clic droit pour ouvrir sa réserve.';
+  if(id===HOPPER)return 'Prélève sous un coffre. Sur un four, alimente le dessus en matières et le côté en combustible. Vise le dessus du rail pour charger les wagons ou pose le rail sur l’entonnoir pour les vider.';
   if(id===43||id===19)return 'Les monstres ne peuvent pas apparaître dans la zone éclairée, mais ils peuvent y entrer.';
   if(plant(id)||foliage(id))return 'À cueillir dans la vallée.';
   if(id===12)return 'Cherche la neige en haut des montagnes.';
@@ -9760,6 +10188,7 @@ function trackCircuit(k,old,b){
     if(wireBridge(k,d))markFluid(k+d,true,false)
   }
   if(circuitNode(b))redNodes.add(k);else redNodes.delete(k);
+  if(isHopper(b))hoppers.add(k);else if(isHopper(old))hoppers.delete(k);
   if(isDetector(b))detectors.set(k,0);
   else if(isDetector(old))detectors.delete(k);
   if(b===PLATE)redPlates.add(k);else if(old===PLATE){
@@ -9775,6 +10204,7 @@ function trackCircuit(k,old,b){
   if(old===RED_LAMP||b===RED_LAMP)markFluid(k,true,true)
 }
 function resetCircuit(){
+  hoppers.clear();hopperClock=0;freightEffects.length=0;
   detectors.clear();
   for(const set of [redNodes,redPlates,plateUntil,redButtons,redOutputs,redDelays,redDriven,redPower,turnedRails,pendingTurnouts])set.clear();
   playerPlate=-1;plateStatus.hidden=true;
@@ -9971,10 +10401,10 @@ function runSignal(){
       const signal=q=>isHatch(b)?input(q):max(input(q),input(q+L));
       const n=max(signal(k),twin>=0?signal(twin):0);
       if(n){power.set(k,n);if(twin>=0)power.set(twin,n)}
-    }else if(isTurnout(b)||b===BOOST_RAIL||b===RED_LAMP||b===EXPLOSIVE||isArrowTrap(b)||isPiston(b)){
+    }else if(isTurnout(b)||b===BOOST_RAIL||b===RED_LAMP||b===EXPLOSIVE||isArrowTrap(b)||isPiston(b)||isHopper(b)){
       let n=input(k);
       // Un récepteur peut lire le pont sous lui sans réalimenter les pistes.
-      if((isTurnout(b)||isArrowTrap(b)||b===RED_LAMP)&&k>=L)n=max(n,bridgeLevel(k-L,power));
+      if((isTurnout(b)||isArrowTrap(b)||isHopper(b)||b===RED_LAMP)&&k>=L)n=max(n,bridgeLevel(k-L,power));
       if(n)power.set(k,n)
     }
   }
@@ -10229,7 +10659,7 @@ function togglePiston(k,returning=null,wired=false){
   const list=[[x,y,z,id,id+(opening?12:-12)]],load=[],hidden=new Set();
   const at=d=>[x+dx*d,y+dy*d,z+dz*d];
   const valid=pos=>pos[1]>0&&inside(...pos);
-  const movable=(pos,b)=>solid(b)&&!isPanel(b)&&b!==OBSIDIAN&&b!==CHEST&&b!==KILN&&!isArrowTrap(b)&&(!isPiston(b)||b<PISTON_OPEN)&&
+  const movable=(pos,b)=>solid(b)&&!isPanel(b)&&b!==OBSIDIAN&&b!==CHEST&&b!==KILN&&!isHopper(b)&&!isArrowTrap(b)&&(!isPiston(b)||b<PISTON_OPEN)&&
     !burning.has(index(...pos))&&!attachments(index(...pos)).length;
   const fail=text=>{if(!wired)toast(text,1550);return false};
   const front=at(1);
@@ -10291,7 +10721,7 @@ function togglePiston(k,returning=null,wired=false){
   effect(0,opening?.87:1.13,.53);hit=trace();
   return true
 }
-const pickedItem=b=>b===STUBBLE?WHEAT:b===APPLE_BUDS?6:isArrowTrap(b)?ARROW_TRAP:isTurnout(b)?TURNOUT:isTorch(b)?TORCH:isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
+const pickedItem=b=>isHopper(b)?HOPPER:b===STUBBLE?WHEAT:b===APPLE_BUDS?6:isArrowTrap(b)?ARROW_TRAP:isTurnout(b)?TURNOUT:isTorch(b)?TORCH:isLadder(b)?LADDER:isPanel(b)?panelItem(b):isPiston(b)?pistonItem(b):circuitItem(b);
 const minedItem=b=>b===STUBBLE||isDoor(b)&&doorTop(b)?0:b===APPLE_LEAVES?APPLE:b===COAL_ORE?COAL:b===RED_ORE?REDSTONE:pickedItem(b);
 function harvest({x,y,z,b}){
   const list=[[x,y,z,b,b===WHEAT?STUBBLE:APPLE_BUDS]],item=b===WHEAT?WHEAT:APPLE;
@@ -10351,7 +10781,7 @@ function interact(which,finished=null){
  }
  if(which===2&&isArrowTrap(b)&&held===ARROW){loadTrap(k);return true}
  if(which===2&&isCart(held)&&isRail(b)){placeWagon(k,held);return true}
- if(which===2&&(isTurnout(b)||b===RAIL&&(held===LEVER||held===TURNOUT))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
+ if(which===2&&held!==HOPPER&&(isTurnout(b)||b===RAIL&&(held===LEVER||held===TURNOUT))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
    configureTurnout(k,held);return true
  }
  if(which===2&&isPanel(b)&&held!==LIGHTER&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
@@ -10370,8 +10800,9 @@ function interact(which,finished=null){
    if(i<0){hotbar[selected]=b;refreshBelt()}else choose(i);
    return
  }
- if(which===2&&[BENCH,KILN,CHEST].includes(b)&&(fine||held!==LIGHTER)&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
-   if(nearStation(b,k)!==k){toast('Approche-toi à moins de 6 blocs.',1450);return}
+ if(which===2&&([BENCH,KILN,CHEST].includes(b)||isHopper(b))&&(fine||held!==LIGHTER)&&
+    !(held===HOPPER&&(b===CHEST||b===KILN||isHopper(b)))&&!((held===CHEST||held===KILN||isRail(held))&&isHopper(b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')){
+   if(nearStation(isHopper(b)?CHEST:b,k)!==k){toast('Approche-toi à moins de 6 blocs.',1450);return}
    openCraft(b===BENCH?'book':b===KILN?'kiln':'chest',k);return
  }
  if(which===2&&held===LIGHTER){useLighter(k);return}
@@ -10418,6 +10849,10 @@ function interact(which,finished=null){
        id+=sides.indexOf(n[0]+n[2]*N);x+=n[0];z+=n[2]
      }
    }else if(!replaceGrass&&!(id===b&&flow[index(x,y,z)])&&(!plant(b)||plant(id)||mounted(b)||isRail(b)||circuitPiece(b))){x+=n[0];y+=n[1];z+=n[2]}
+   if(id===HOPPER&&isRail(b)&&n[1]===1){
+     if(obstructs(get(x,y,z))){toast('Libère une case au-dessus du rail pour le passage des wagons.',1700);return}
+     y++
+   }
    if(!inside(x,y,z)){toast('Limite du monde atteinte.',1400);return}
    let at=get(x,y,z);
    if(isLadder(id)&&(y<1||at&&!bladeTypes.includes(at))){toast('Laisse une case libre devant le mur.',1200);return}
@@ -10447,6 +10882,7 @@ function interact(which,finished=null){
      const b=breeds[m.kind];
      return abs(m.x-x-.5)<.5+b.r&&abs(m.z-z-.5)<.5+b.r&&m.y<y+1&&m.y+b.height>y
    })){toast('Un monstre occupe cet emplacement.',1300);return}
+   if(id===HOPPER&&n[1]===0&&(b===CHEST||b===KILN||isHopper(b)||isRail(b)))id+=1+sides.indexOf(-n[0]-n[2]*N);
    if(isPiston(id))id+=pistonFacing();
    if(id===TURNOUT)id=turnoutFacing(x,z);
    if(id===ARROW_TRAP||id===DETECTOR){
@@ -10480,7 +10916,7 @@ function interact(which,finished=null){
      recordAction(list)
    }
    effect(which===0?1:0,.93+Math.random()*.17);
-   if(!which){burst(x,y,z,isRail(b)?11:isLadder(b)?8:isPanel(b)?(panelMaterial(b)?11:8):pickedItem(b));toolSwing()}
+   if(!which){burst(x,y,z,isRail(b)||isHopper(b)?11:isLadder(b)?8:isPanel(b)?(panelMaterial(b)?11:8):pickedItem(b));toolSwing()}
    hit=trace()
  }
 }
@@ -10489,7 +10925,7 @@ function useHand(which,source=which){
  const held=hotbar[selected];
  if(which===0&&ranged(held)){beginAim(source);return}
  fighting=which===0&&!!combatTarget(!fine);
- if(interact(which)||which===2&&(isPiston(held)||isPanel(held)))return;
+ if(interact(which)||which===2&&(isPiston(held)||isPanel(held)||held===HOPPER))return;
  if(paused||which===1||which===2&&(liquid(held)||itemNames[held]||circuitControl(held)))return;
  hand=which;nextHand=performance.now()+360
 }
@@ -11907,7 +12343,7 @@ function huntHud(){
   const canStrike=close||blade||aim?.animal||aim?.resident;
   const symbol=riding?'■':shooting?'Tir':canStrike?'⚔':'−';
   if($('#breakBlock').textContent!==symbol)$('#breakBlock').textContent=symbol;
-   const place=$('#addBlock'),action=riding||wagonTarget()||villagerTarget()?'↔':hit&&(ripe(hit.b)||isArrowTrap(hit.b)&&held===ARROW||isTurnout(hit.b)||isPanel(hit.b)||isPiston(hit.b)||circuitControl(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')?'↔':held===LIGHTER?'Feu':'+';
+   const place=$('#addBlock'),action=riding||wagonTarget()||villagerTarget()?'↔':hit&&(ripe(hit.b)||isHopper(hit.b)&&held!==HOPPER&&held!==CHEST&&held!==KILN&&!isRail(held)||isArrowTrap(hit.b)&&held===ARROW||isTurnout(hit.b)&&held!==HOPPER||isPanel(hit.b)||isPiston(hit.b)||circuitControl(hit.b))&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')?'↔':held===LIGHTER?'Feu':'+';
   if(place.textContent!==action){
     place.textContent=action;place.setAttribute('aria-label',action==='↔'?'Actionner':held===LIGHTER?'Allumer':'Poser')
   }
@@ -12252,7 +12688,7 @@ function craftTab(tab,r,k=-1,follow=false,uses=0){
     entry.scroll=$('.craftScroll')?.scrollTop||0;
     trail.push(entry);if(trail.length>24)trail.shift()
   }else v.trail=[];
-  Object.assign(v,{tab,k,filter:'Tout',query:'',possible:false,manual:false,grid:[],brush:0,message:'',uses});
+  Object.assign(v,{tab,k,filter:'Tout',query:'',possible:false,manual:false,manualKiln:tab==='kiln'&&!!r,grid:[],brush:0,message:'',uses});
   if(r)v.recipe=r;
   else if(tab==='kiln')v.recipe=kilnRecipe(hotbar[selected])||kilnRecipe(5);
   else if(tab==='book'&&v.recipe.station===KILN)v.recipe=recipes[0];
@@ -12289,9 +12725,10 @@ function paintCraft(reset=false){
   const listTop=$('.craftScroll')?.scrollTop||0,bagTop=$('.craftStrip,.craftBag')?.scrollTop||0;
   body.replaceChildren();
   const tabs=node('div',body,'craftTabs');
-  const menu=[['bag',world.survival?'Sac':'Catalogue',world.survival?44:1],['hero','Personnage',140],['book','Recettes',36],['kiln','Four',37],['chest','Coffre',44]];
+  const hopper=v.tab==='chest'&&isHopper(cells[v.k]);
+  const menu=[['bag',world.survival?'Sac':'Catalogue',world.survival?44:1],['hero','Personnage',140],['book','Recettes',36],['kiln','Four',37],['chest',hopper?'Entonnoir':'Coffre',hopper?HOPPER:CHEST]];
   for(const [key,text,id] of menu){
-    const btn=button(text,()=>craftTab(key),v.tab===key?'chosen':'',tabs);
+    const btn=button(text,()=>craftTab(key,null,hopper&&key==='chest'?v.k:-1),v.tab===key?'chosen':'',tabs);
     btn.prepend(blockIcon(id));btn.setAttribute('aria-pressed',String(v.tab===key))
   }
   let help='';
@@ -13021,12 +13458,34 @@ function stationLink(parent,id){
   box.append(blockIcon(id));node('b',box,'','Pose un '+itemName(id).toLowerCase()+' à moins de 6 blocs.');
   button('Recette',()=>followRecipe(id),'tiny',box)
 }
+function hopperControls(body,k){
+  const bar=node('div',body,'hopperLine'),label=node('label',bar,'','Sortie');
+  const select=node('select',label);
+  for(const d of [-L,...compass]){
+    const id=d===-L?HOPPER:HOPPER+1+sides.indexOf(d);
+    const option=node('option',select,'',d===-L?'Bas':sideNames[sides.indexOf(d)]);
+    option.value=id;option.selected=cells[k]===id
+  }
+  select.onchange=()=>{
+    const next=+select.value,b=cells[k];
+    if(!isHopper(b)||!isHopper(next)||next===b)return;
+    const list=[[(k&255)-B,k>>16,(k>>8&255)-B,b,next]];
+    if(!applyChanges(list)){select.value=b;return}
+    if(!world.survival)recordAction(list);
+    afterCraft('')
+  };
+  const [status,tone]=hopperStatus(k);
+  node('b',bar,tone,status);
+  return bar
+}
 function drawChest(body){
   const v=craftView,k=v.k=nearStation(CHEST,v.k),p=world.pack;
   if(k===-1){stationLink(body,CHEST);return 'Chaque coffre conserve son propre contenu.'}
   const contents=k.id===CARGO?k.cargo:p.bins[k]||{};
   const owner=chestOwner(k),owned=owner?p.privateBins[k]:{};
-  const label=owner?'Coffre '+(/^[AEIOU]/.test(owner.name)?'d’':'de ')+owner.name:k.id===CARGO?'Wagon-coffre':'Coffre';
+  const hopper=isHopper(cells[k]);
+  const label=hopper?'Entonnoir':owner?'Coffre '+(/^[AEIOU]/.test(owner.name)?'d’':'de ')+owner.name:k.id===CARGO?'Wagon-coffre':'Coffre';
+  const controls=hopper?hopperControls(body,k):null;
   const treasure=relics.find(id=>contents[id]);
   if(treasure){
     const strip=node('div',body,'craftNotice');
@@ -13040,10 +13499,11 @@ function drawChest(body){
       const b=slot(id,-1,()=>showCraftMessage(itemName(id)+' × '+contents[id]));
       node('small',b,'stack',String(contents[id]));slots.append(b)
     }
-    if(!slots.children.length)node('p',body,'hint','Ce coffre est vide.');
+    if(!slots.children.length)node('p',body,'hint',hopper?'Cet entonnoir est vide.':'Ce coffre est vide.');
+    if(hopper)return 'En Survie, les objets qui tombent dans la cuve passent vers la sortie choisie.';
     return owner?'En Créatif, tu peux regarder le contenu sans rien retirer.':'Repasse en Survie pour retrouver tes réserves.'
   }
-  const header=craftHeading(body,owner?label:'Transférer');
+  const header=controls||craftHeading(body,owner?label:'Transférer');
   button(v.all?'Pile entière':'Un par un',()=>{v.all=!v.all;paintCraft()},'tiny',header);
   const frame=node('div',body,'craftFrame');
   function stacks(pane,take,privateStack=false){
@@ -13054,7 +13514,7 @@ function drawChest(body){
       const b=slot(id,-1,e=>{
         if(transferStock(k,id,take,v.all||e.shiftKey,privateStack)){
           if(dialog==='inventory')afterCraft(itemName(id)+(privateStack?' · Volé':take?' · Retrait effectué':' · Dépôt effectué'))
-        }else showCraftMessage('Répare ou retire cet équipement avant de le déposer.')
+        }else showCraftMessage(hopper&&!take&&!hopperRoom(contents,id)?'Réserve ou pile pleine.':'Répare ou retire cet équipement avant de le déposer.')
       });
       if(privateStack){
         b.title='Voler · '+itemName(id)+' × '+count;
@@ -13063,15 +13523,24 @@ function drawChest(body){
       if(take)node('small',b,'stack',String(count));else stockBadge(b,id);
       slots.append(b)
     }
-    if(!slots.children.length)node('p',slots,'emptyStock','Vide').style.cssText='color:#f7d8a8;grid-column:1/-1;margin:auto'
+    if(hopper&&take){
+      slots.classList.add('hopperSlots');
+      while(slots.children.length<hopperSlots)node('div',slots,'freeSlot')
+    }else if(!slots.children.length)node('p',slots,'emptyStock','Vide').style.cssText='color:#f7d8a8;grid-column:1/-1;margin:auto'
   }
   const bag=node('div',frame,'craftPanel'),box=node('div',frame,'craftPanel');
   craftHeading(bag,'Sac','Déposer');stacks(bag,false);
-  craftHeading(box,owner?'Tes dépôts':label,'Retirer');stacks(box,true);
+  craftHeading(box,owner?'Tes dépôts':label,hopper?'5 piles de 64':'Retirer');stacks(box,true);
+  if(hopper){
+    if(isRail(cells[k+L])||loadingRail(k)>=0)return hopperSource(k)+' Un objet par wagon-coffre au passage, puis un toutes les 0,4 s à l’arrêt. La redstone suspend le transfert.';
+    return hopperSource(k)+' Un objet passe toutes les 0,4 s. Un signal de redstone met l’entonnoir en pause.'
+  }
+  if(k.id===CARGO)return 'Vise le dessus du rail avec un entonnoir pour charger ce wagon. Pour le décharger, pose le rail sur un entonnoir relié à un coffre.';
   if(owner&&Object.keys(owned).length){
     node('p',box,'theftWarning','Prendre un objet dans les cases rouges, c’est voler '+owner.name+'. Si on te voit, on t’attaque !');
     stacks(box,true,true)
   }
+  if(cells[k]===CHEST&&isHopper(cells[k-L]))return redPower.has(k-L)?'La redstone bloque l’entonnoir sous ce coffre.':'L’entonnoir sous ce coffre prélève tes dépôts un par un.';
   if(owner)return fine?'Clique pour déplacer un objet. Maj + clic déplace la pile.':'Touche une case pour transférer un objet. Choisis « Pile entière » pour tout déplacer.'
   return 'Clique pour déplacer un objet. Maj + clic déplace la pile. Casser le coffre rend son contenu.'
 }
@@ -13104,7 +13573,7 @@ function recipeList(parent,bench,oven){
       if(v.uses&&!r.pattern.some(line=>line.includes(v.uses)))continue;
       const cook=r.station===KILN;
       const inputs=[...ingredients(r).keys()];
-      const electric=r.group==='Redstone'||r.out===TURNOUT||r.out===BOOST_RAIL||r.out===SENSOR_RAIL||r.out===STICKY||r.out===PISTON||r.out===EXPLOSIVE||isPanel(r.out);
+      const electric=r.group==='Redstone'||r.out===HOPPER||r.out===TURNOUT||r.out===BOOST_RAIL||r.out===SENSOR_RAIL||r.out===STICKY||r.out===PISTON||r.out===EXPLOSIVE||isPanel(r.out);
       if(v.filter==='Butin'?!inputs.some(lootIngredient):v.filter==='Redstone'?!electric:v.filter!=='Tout'&&v.filter!==r.group)continue;
       const origin=lootGuide.filter(row=>row.drops.some(([id])=>inputs.includes(id))).map(row=>row.name);
         if(!simple([itemName(r.out),stationName(r.station),electric?'redstone':'',...inputs.map(itemName),...origin].join(' ')).includes(simple(v.query.trim())))continue;
@@ -13203,11 +13672,108 @@ function kilnProgress(){
   const update=(el,text)=>{if(el.textContent!==text)el.textContent=text};
   update($('#kilnTime'),secondsText(q.time)+' / '+r.time+' s');
   update($('#kilnHeat'),secondsText(balance.remaining));
-  update($('#kilnQueue'),q.left>1?q.left+' à cuire · '+secondsText(kilnSeconds(q)):'Dernière cuisson')
+  const pending=q.auto?world.pack.kilnBins[craftView.k]?.input?.n:0;
+  update($('#kilnQueue'),q.auto?(pending?pending+' en attente':'Dernière cuisson'):q.left>1?q.left+' à cuire · '+secondsText(kilnSeconds(q)):'Dernière cuisson')
+}
+function kilnMeter(parent){
+  const progress=node('div',parent,'craftLine');
+  node('b',progress,'','Temps restant');node('b',progress).id='kilnTime';
+  node('i',node('div',parent,'craftProgress')).id='kilnProgress';
+  const stats=node('div',parent,'craftLine');
+  node('small',stats).id='kilnQueue';
+  const heat=node('small',stats,'','Chauffe disponible · ');node('b',heat).id='kilnHeat';
+  kilnProgress()
+}
+function kilnPlan(parent,r,busy){
+  const plan=node('div',parent,'kilnPlan'+(busy?' burning':''));
+  const material=node('div',plan,'kilnBlock');
+  const entry=node('div',material,'kilnSlot');
+  if(r)entry.append(blockIcon(r.pattern[0][0]));
+  node('b',material,'',r?itemName(r.pattern[0][0]):'Matière');
+  const hearth=node('div',plan,'kilnHearth');
+  hearth.append(blockIcon(KILN));
+  node('small',hearth,'',r?r.time+(r.group==='Cuisine'?' s / portion':' s / bloc'):'Four');
+  const product=node('div',plan,'kilnBlock');
+  const out=node('div',product,'kilnSlot output');
+  if(r)out.append(blockIcon(r.out));
+  node('b',product,'',r?'× '+r.n:'Produit');
+  return entry
+}
+function kilnConnected(k){
+  return isHopper(cells[k-L])||cells[k+L]===HOPPER||
+    sides.some(d=>canStep(k,d)&&isHopper(cells[k+d])&&hopperDir(cells[k+d])===-d)
+}
+function drawAutoKiln(body,k){
+  const v=craftView,stores=world.pack.kilnBins,box=stores[k]||{},q=ovens()[k];
+  const busy=!!q?.left,r=kilnRecipe(busy?q.input:box.input?.id);
+  const frame=node('div',body,'craftFrame kilnFrame');
+  const left=node('div',frame,'craftPanel'),right=node('div',frame,'craftDetail kilnDetail');
+  craftHeading(left,'Réserves du four','64 par pile');
+  const labels={input:'Matière · Dessus',fuel:'Combustible · Côté',output:'Produit fini · Dessous'};
+  for(const slot of kilnSlots){
+    const stack=box[slot],out=slot==='output';
+    const row=node('div',left,'kilnStore'+(out?' product':''));
+    const icon=node('div',row,'kilnSlot'+(out?' output':''));
+    if(stack)icon.append(blockIcon(stack.id));
+    const info=node('div',row);
+    node('small',info,'',labels[slot]);
+    node('b',info,'',stack?itemName(stack.id)+' × '+stack.n:'Vide');
+    if(stack)button(out?'Récupérer':'Retirer',()=>{
+      if(box[slot]!==stack)return;
+      adjust(stack.id,stack.n);delete box[slot];
+      tryAutoKiln(k);afterCraft('Dans le sac · '+itemName(stack.id)+' × '+stack.n)
+    },out?'tiny yes':'tiny',row)
+  }
+  const header=craftHeading(right,r?itemName(r.out):'Four automatique');
+  node('small',header,busy?'good':'',busy?'En chauffe':'En attente');
+  kilnPlan(right,r,busy);
+  if(busy)kilnMeter(right);
+  else{
+    const heat=q?.heat||0;
+    const stats=node('div',right,'craftLine');
+    node('small',stats,'','Chaleur en réserve');node('b',stats,'',secondsText(heat));
+    const status=!r?'Ajoute une matière à cuire.':kilnRoom(box,'output',r.out)<r.n?
+      'Libère la sortie pour la prochaine cuisson.':'Ajoute du combustible. Il manque '+secondsText(max(0,r.time-heat-(box.fuel?.n||0)*(forgeFuels[box.fuel?.id]||0)))+' de chauffe.';
+    node('p',right,'short',status)
+  }
+  const choices=[];
+  for(const slot of ['input','fuel']){
+    const ids=slot==='input'?recipes.filter(r=>r.station===KILN).map(r=>r.pattern[0][0]):fuelOrder;
+    for(const id of ids)if(stock(id)&&kilnRoom(box,slot,id)>0)choices.push([slot,id])
+  }
+  if(choices.length){
+    node('b',right,'','Compléter depuis le sac');
+    const controls=node('div',right,'kilnFill'),sel=node('select',controls);
+    sel.setAttribute('aria-label','Approvisionner le four');
+    for(const [slot,id] of choices){
+      const option=node('option',sel,'',(slot==='input'?'Matière':'Feu')+' · '+itemName(id)+' × '+stock(id));
+      option.value=slot+'-'+id;
+      if(option.value===v.supply)option.selected=true
+    }
+    sel.onchange=()=>v.supply=sel.value;
+    button('Ajouter 1',()=>{
+      const [slot,id]=choices[sel.selectedIndex];
+      if(!stock(id)||kilnRoom(box,slot,id)<=0)return;
+      stores[k]=box;adjust(id,-1);changeKilnPile(box,slot,id,1);
+      tryAutoKiln(k);afterCraft('')
+    },'tiny',controls)
+  }
+  return 'La cuisson démarre dès que le four a assez de combustible. Un entonnoir sous le four récupère les produits finis.'
 }
 function drawKiln(body){
   const v=craftView,k=v.k=nearStation(KILN,v.k);
   const q=ovens()[k],busy=!!q?.left,missing=k<0,free=!world.survival;
+  if(!free&&!missing&&(q?.auto||kilnConnected(k)||Object.keys(world.pack.kilnBins[k]||{}).length)){
+    const manual=busy?!q.auto:v.manualKiln;
+    if(!busy){
+      const modes=node('div',body,'craftTabs');
+      for(const [text,hand] of [['Entonnoirs',false],['Cuisson manuelle',true]]){
+        const b=button(text,()=>{v.manualKiln=hand;v.message='';paintCraft()},!!manual===hand?'chosen tiny':'tiny',modes);
+        b.setAttribute('aria-pressed',String(!!manual===hand))
+      }
+    }
+    if(!manual)return drawAutoKiln(body,k)
+  }
   if(busy)v.recipe=kilnRecipe(q.input);
   const r=v.recipe,input=r.pattern[0][0];
   const frame=node('div',body,'craftFrame kilnFrame');
@@ -13240,23 +13806,13 @@ function drawKiln(body){
   node('p',left,'hint','Le charbon extrait de la roche et le charbon de bois chauffent chacun pendant 40 s.');
   const header=craftHeading(right,itemName(r.out));
   node('small',header,busy?'good':'',busy?'En chauffe':'Four');
-  const plan=node('div',right,'kilnPlan'+(busy?' burning':''));
-  const material=node('div',plan,'kilnBlock');
-  const entry=node('div',material,'kilnSlot');
-  entry.append(blockIcon(input));
-  node('b',material,'',itemName(input));
+  const entry=kilnPlan(right,r,busy);
   entry.ondragover=e=>{if(!busy){e.preventDefault();entry.classList.add('over')}};
   entry.ondragleave=()=>entry.classList.remove('over');
   entry.ondrop=e=>{
     e.preventDefault();entry.classList.remove('over');
     const rec=kilnRecipe(+e.dataTransfer.getData('text/plain'));if(rec)chooseInput(rec)
   };
-  const hearth=node('div',plan,'kilnHearth');
-  hearth.append(blockIcon(KILN));
-  node('small',hearth,'',r.time+(r.group==='Cuisine'?' s / portion':' s / bloc'));
-  const product=node('div',plan,'kilnBlock');
-  const out=node('div',product,'kilnSlot output');out.append(blockIcon(r.out));
-  node('b',product,'','× '+r.n);
   if(missing){
     if(free){
       button('Prendre en main',()=>{pinItem(r.out);afterCraft('Case '+(selected+1)+' · '+itemName(r.out))},'yes',right);
@@ -13280,16 +13836,10 @@ function drawKiln(body){
     sel.value=fuelId;sel.onchange=()=>{v.fuel=+sel.value;v.message='';paintCraft()}
   }
   if(busy){
-    const progress=node('div',right,'craftLine');
-    node('b',progress,'','Temps restant');node('b',progress).id='kilnTime';
-    node('i',node('div',right,'craftProgress')).id='kilnProgress';
-    const stats=node('div',right,'craftLine');
-    node('small',stats).id='kilnQueue';
-    const heat=node('small',stats,'','Chauffe disponible · ');node('b',heat).id='kilnHeat';
-    kilnProgress();
+    kilnMeter(right);
     button('Arrêter la cuisson',()=>{
       syncKilnClock();if(!q.left)return;
-      stopKiln(k);afterCraft(free?'Cuisson arrêtée.':'Matières non cuites et combustible intact remis dans le sac.')
+      stopKiln(k);tryAutoKiln(k);afterCraft(free?'Cuisson arrêtée.':'Matières non cuites et combustible intact remis dans le sac.')
     },'tiny',right);
     return free?'Essai en Créatif. Le sac de Survie reste intact.':'Chaque lot terminé rejoint ton sac. Tu peux reprendre la partie.'
   }
@@ -13700,6 +14250,10 @@ function railWorkshop(item){
     }
     for(let i=0;i<7;i++)place(x+2-i%5,16,z+2+floor(i/5),[16,17,23,28][i%4])
   }
+  // Sur la grande boucle, le train charge à droite et livre à gauche du quai.
+  place(8,18,0,HOPPER);place(8,19,0,CHEST);
+  item.pack.bins[index(15,19,21)]={3:16};
+  place(-8,15,0,HOPPER+1+sides.indexOf(N));place(-8,15,1,CHEST);
   item.blocks=Array.from(scene);
   item.trains=[newTrain([ENGINE,CART,CARGO].map((id,i)=>({
     id,k:index(8-i,16,21),t:.5,dir:1,fuel:0,cargo:id===CARGO?{5:8}:undefined
@@ -13734,7 +14288,7 @@ function worldCreate(i){
        return
      }
      if(type.selectedIndex===7){
-       detail.textContent='Le levier du quai commande deux aiguillages. Éteint, il envoie le train sur le viaduc. Allumé, il ouvre la petite boucle derrière la gare. Monte au centre puis démarre au charbon.';
+       detail.textContent='Monte au centre puis démarre au charbon. Levier éteint, le train passe sur le viaduc. En Survie, il charge à droite du quai et livre à gauche. Levier allumé, il prend la petite boucle.';
        return
      }
      if(type.selectedIndex===6){
@@ -13996,7 +14550,8 @@ let lastFrame=0,lastStats=0;
 // À faible cadence, synchroniser les passages dans les faisceaux et le vol
 // des flèches. Un seul recalcul des maillages suffit pour l'image entière.
 function stepSimulation(delta){
-  const ticks=detectors.size?max(1,Math.ceil(delta*30)):1,dt=delta/ticks;
+  const sampleRails=world.survival&&trains.length&&hoppers.size;
+  const ticks=detectors.size||sampleRails?max(1,Math.ceil(delta*30)):1,dt=delta/ticks;
   for(let n=0;n<ticks&&!paused;n++){
     elapsed+=dt;
     stepPistons();

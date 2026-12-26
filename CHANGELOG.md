@@ -1,5 +1,41 @@
 # Notes de version de Cimes
 
+## v0.53.0 — Les entonnoirs, du coffre au wagon
+
+### Fabriquer un entonnoir
+
+Ouvre **Recettes → Ateliers** près d’un établi et cherche **Entonnoir**. Il te faut cinq lingots de fer et un coffre. Garde un second coffre pour recevoir le butin.
+
+| Gauche | Centre | Droite |
+|:---:|:---:|:---:|
+| Lingot de fer | — | Lingot de fer |
+| Lingot de fer | Coffre | Lingot de fer |
+| — | Lingot de fer | — |
+
+### Du butin au coffre
+
+- En Survie, tiens l’entonnoir et vise le dessus ou un côté du coffre pour le poser. Sa sortie se tourne vers le coffre. Tu peux aussi relier plusieurs entonnoirs de cette façon.
+- Les objets qui tombent dans la cuve sont aspirés, qu’ils proviennent d’un bloc cassé, d’un animal ou d’un monstre. Entre blocs fixes, un objet passe toutes les 0,4 seconde.
+- Ouvre l’entonnoir **les mains vides** avec un clic droit ou **↔** sur écran tactile. Tu peux régler la sortie, retirer des objets ou en déposer. La réserve peut contenir cinq piles de 64 objets, une par type.
+- Un signal de redstone fait passer le voyant au rouge et suspend la collecte et le transfert. Coupe le courant pour les relancer.
+- La réserve est sauvegardée avec le monde. Mine l’entonnoir avec une pioche en bois ou mieux pour récupérer au sol le bloc et son contenu.
+
+### Vider un coffre et alimenter un four
+
+- Place un entonnoir **sous le coffre de départ**, puis dirige sa sortie vers le coffre d’arrivée. La redstone suspend aussi le prélèvement. Les réserves privées des villageois restent dans leur coffre.
+- Sur un four, pose un entonnoir **au-dessus** pour la matière à cuire et un autre **sur le côté** pour le combustible. Place un coffre sur chaque entonnoir. Les objets incompatibles avec la face du four restent dans le coffre de départ.
+- Place un troisième entonnoir **sous le four** et dirige sa sortie vers le coffre des produits finis. Tu peux aussi ouvrir le four pour compléter ses réserves depuis le sac ou récupérer la production à la main.
+- Un charbon chauffe pendant 40 secondes, soit cinq minerais de fer à huit secondes chacun. Le four conserve la chaleur restante. Si la sortie est pleine, il attend qu’une place se libère avant de lancer une nouvelle cuisson.
+- Les trois piles du four, de 64 objets chacune, et la cuisson en cours sont sauvegardées. La cuisson manuelle reste disponible et envoie ses produits dans le sac.
+
+### Charger et décharger les wagons-coffres
+
+- **Chargement** — En Survie, tiens un entonnoir et vise le dessus du rail. Le jeu laisse automatiquement un bloc libre pour la rame. Pose un coffre sur l’entonnoir et remplis-le. Tu peux aussi orienter un entonnoir depuis le côté vers le rail.
+- **Déchargement** — Dirige un entonnoir vers le coffre d’arrivée, puis pose le rail sur cet entonnoir. Tu peux également l’orienter vers un autre entonnoir ou un four.
+- Un wagon-coffre échange un premier objet dès son passage, même à pleine vitesse. S’il reste sur le même rail, l’échange se répète toutes les 0,4 seconde. Chaque wagon-coffre de la rame a son propre délai. Les locomotives et les wagons de passagers sont ignorés.
+- La redstone suspend les échanges. Une réserve pleine laisse les objets à leur point de départ. Le contenu des wagons et le délai en cours sont sauvegardés.
+- **Essai dans un nouvel Atelier ferroviaire** — En Survie, laisse le levier éteint. Monte au centre de la rame et démarre au charbon. Le train charge un bloc de roche à droite du quai, emprunte le viaduc puis le livre dans le coffre à gauche.
+
 ## v0.52.0 — Le Hameau du Moulin
 
 ### Rendez-vous au marché
