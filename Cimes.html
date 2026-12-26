@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#382831">
-<title>Cimes v0.53.1 • Un monde en blocs</title>
+<title>Cimes v0.54.0 • Un monde en blocs</title>
 <link rel="icon" href="data:,">
 <style>*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;touch-action:manipulation}
 :root{--ink:#33222b;--cream:#fff0ca;--edge:clamp(3px,.3vw,6px);--slot:clamp(37px,min(5.15vw,8.5vh),76px);--step:clamp(3px,.35vw,6px)}
@@ -574,6 +574,8 @@ main .deal button:disabled{opacity:1;background:#e2c89b;box-shadow:inset 0 -4px 
  main .deal button:not(.slot){min-height:36px;padding-block:4px 7px}
  .marketFoot{margin-top:2px}
 }
+.worldProgress{display:block;width:100%;margin:12px auto;accent-color:#6a9c2c}
+#arrival54[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -810,7 +812,7 @@ palette.push(WHEAT,APPLE_LEAVES);
 palette.push(HOPPER);
 const N=256, B=N/2, L=N*N, BASE_HEIGHT=80, STRATA=56;
 let H=BASE_HEIGHT,SEA=12;
-const cells=new Uint16Array((BASE_HEIGHT+STRATA)*L), peaks=new Int16Array(L);
+let cells=new Uint16Array((BASE_HEIGHT+STRATA)*L),peaks=new Int16Array(L);
 const wallHeights=new Uint8Array(L);
 const lavaCells=new Set(),burning=new Map(),steam=new Map(),grassDistance=new Map();
 const leafTypes=[6,15,22,ACACIA,WILLOW,FROSTPINE],bladeTypes=[18,REED,TUSSOK];
@@ -837,6 +839,7 @@ function put(x,y,z,b){
   if(!inside(x,y,z))return;
   const c=column(x,z);
   const k=c+y*L,old=cells[k];
+  if(horizon){if(b===19||b===MOONLAMP)horizon.lamps.add(k);else if(old===19||old===MOONLAMP)horizon.lamps.delete(k)}
   if(old!==b){
     if(panelBase(old))trackDoor(k,old,b);
     // Les fixations peuvent se trouver bien au-dessus du sol de la colonne.
@@ -1091,7 +1094,8 @@ const villagePeople=[
 let hamlet=null;
 const villageAngerTime=30,residentHealth=6,residentRest=30;
 const villagers=[],villageDoors=new Map();
-function hollowValleys(w,ground){
+function hollowValleys(w,ground,terrain){
+  const {put,column,cells,surface,SEA,caveSites,mineEntrances}=terrain||mineTerrain();
   // La roche appartient au relief. Les objets mobiles et leurs supports
   // rejoignent les modifications ordinaires du monde, une seule fois.
   // validWorld fournit toujours une liste, même après retrait du dernier wagon.
@@ -1269,6 +1273,7 @@ function hollowValleys(w,ground){
     const shift=fn=>(u,y,v,...args)=>fn(len+u,y,line+12+v,...args);
     buildDeepVault(shift(block),shift((u,y,v)=>site(u,y,v,'dungeon')),shift(loot),rand)
   }
+  if(terrain){district(0,0,terrain.sign,true);return}
   district(w.plain?48:19,13,1,true);
   // Choisir une pente douce pour le second accès et éviter les lacs.
   let best=Infinity,west,north;
@@ -1451,7 +1456,8 @@ function seedStrata(seed){
 
 // Le village se dessine autour d'une place au niveau du pont. u croît vers
 // l'est et v vers le sud. Les seuils restent au même niveau que les rues.
-function buildHamlet(cx,cz){
+function buildHamlet(cx,cz,terrain){
+  const {put,get,column,reliefGrid,biomeGrid,surface,SEA}=terrain||hamletTerrain();
   const rand=random(0x567116),fixtures=[];
   const ownership=new Map(),chests=new Map();
   let owner=-1;
@@ -2005,8 +2011,11 @@ function wake(k,terrain=false){
 }
 function resetFluids(saved=[],fires=[]){
   flow.fill(0);streams.clear();pending.clear();delayed.clear();routes.clear();fluidChunks.clear();
-  lavaCells.clear();burning.clear();steam.clear();grassDistance.clear();
-  for(let i=cells.indexOf(LAVA);i>=0;i=cells.indexOf(LAVA,i+1))lavaCells.add(i);
+  burning.clear();steam.clear();grassDistance.clear();
+  if(!horizon){
+    lavaCells.clear();
+    for(let i=cells.indexOf(LAVA);i>=0;i=cells.indexOf(LAVA,i+1))lavaCells.add(i)
+  }
   waterTime=lavaPhase=0;lightDirty=false;
   for(const entry of saved){
     const k=entry>>>5,level=entry&15;
@@ -2250,16 +2259,17 @@ function phaseFire(){
   }
   // L'eau arrivée pendant cette étape coupe la propagation avant toute étincelle.
   for(const k of burning.keys())if(!fuel(cells[k])||soaked(k))extinguish(k);
-  for(const k of burning.keys())eachFace(k,warm);
-  for(const k of lavaCells)eachFace(k,warm);
+  for(const k of burning.keys())if(!horizon||awake54(k))eachFace(k,warm);
+  for(const k of lavaCells)if(!horizon||awake54(k))eachFace(k,warm);
   // La fonte a lieu avant la propagation, pour que l'eau puisse sauver le bois voisin.
   for(const k of melt){
     rememberTerrain(last,k,WATER);setPermanent(k,WATER);
     detachParts(k,last);
     eachFace(k,extinguish);markFluid(k,true,false)
   }
-  for(const k of lavaCells)eachFace(k,kindle);
+  for(const k of lavaCells)if(!horizon||awake54(k))eachFace(k,kindle);
   for(const [k,age] of burning){
+    if(horizon&&!awake54(k))continue;
     const ticks=age+1,short=grass(cells[k]),delayBase=short?3:foliage(cells[k])?4:7;
     burning.set(k,ticks);changed=true;
     if(cells[k]===EXPLOSIVE){
@@ -2294,6 +2304,7 @@ function phaseFluids(lavaDue){
   // Lire le même état pour toute la vague avant de la valider.
   let budget=6000;
   for(let k of pending){
+    if(horizon&&!awake54(k))continue;
     if(--budget<0)break;
     pending.delete(k);
     const id=cells[k],f=flow[k];
@@ -4718,6 +4729,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
       return;
     }
   }
+  if(!horizon){
   spawn(12,15,false,1.22,-.62);
   spawn(9,18,false,-.52,.62);
   spawn(17,19,true,-.1,.55);
@@ -4738,6 +4750,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
     else if(!prior.has(a.id))animals.splice(i,1)
   }
 
+  }
   function natural(b){
     return meadow(b)||b===3||b===4||b===12||b===ICE||b===MUD||b===REDROCK||b===OCHRE||b===SANDSTONE
   }
@@ -4814,11 +4827,13 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
       }
     }
   }
-  if(multi)populate();
+  if(horizon)populateHorizonFauna(animals,footing);
+  else if(multi)populate();
   const byId=new Map(animals.map(a=>[a.id,a]));
   for(const a of animals){
     a.origin={x:a.x,y:a.y,z:a.z};
     a.life=animalHearts[a.kind];a.hurt=a.panic=a.returnIn=0
+    if(a.saved){Object.assign(a,a.saved);delete a.saved}
   }
   // Remplacer les animaux chassés dans leur habitat, loin du joueur.
   // Une ancienne disparition ou une mort par le feu reste définitive.
@@ -4859,7 +4874,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
     const travel=crab?a.yaw+PI/2:a.yaw;
     let heading=escape;
     if(sp?.pack>1&&heading===undefined){
-      const leader=byId.get(a.id-(a.id-wildStart)%wildStride%sp.pack);
+      const leader=byId.get(horizon?String(a.id).split(":")[0]+":0":a.id-(a.id-wildStart)%wildStride%sp.pack);
       if(leader&&!leader.dead&&hypot(leader.x-a.x,leader.z-a.z)>(fish?4.5:8))
         heading=atan2(leader.x-a.x,leader.z-a.z)
     }
@@ -4988,6 +5003,7 @@ function makeFauna(get,surface,rand,multi=false,seed=0,saved=[]){
   function step(dt,player,time){
     if(player.menu||dt<=0)return;
     for(const a of animals){
+      if(horizon&&!active54(a.x,a.z))continue;
       if(a.dead){repopulate(a,dt,player);continue}
       a.hurt=max(0,a.hurt-dt);a.panic=max(0,a.panic-dt);
       danger(a,dt,time);
@@ -5128,6 +5144,7 @@ void main(){
   gl_Position=vec4(pos,1.,1.);
 }`,renderCode+`
 in vec2 pos;out vec4 outColor;
+uniform bool finiteValley;
 void main(){
   vec3 ray=normalize(forward+right*pos.x*lens.x+up*pos.y*lens.y);
   vec3 col=skyColor(ray);
@@ -5138,7 +5155,7 @@ void main(){
   }
   vec2 p=ray.xy-vec2(-.628,.43);
   if(ray.z>0.&&max(abs(p.x),abs(p.y))<.055)col=vec3(1.,1.,.875);
-  if(ray.y<0.){
+  if(ray.y<0.&&finiteValley){
     vec3 sea=mix(vec3(.075,.5,.75)*(.2+.8*day),col,exp(ray.y*18.));
     col=mix(col,sea,smoothstep(.0,.03,-ray.y));
   }
@@ -5146,13 +5163,15 @@ void main(){
 }`);
 const shadowProgram=program(`
 layout(location=0) in vec4 coord;
+uniform vec2 chunkOffset;
 `+lightCode+`
 void main(){
-  gl_Position=vec4(projectSun(coord.xyz),1.);
+  gl_Position=vec4(projectSun(coord.xyz+vec3(chunkOffset.x,0.,chunkOffset.y)),1.);
   if(coord.w==27.||coord.w==16.||coord.w==17.||coord.w==18.||coord.w==23.||coord.w==28.||coord.w==${REED}.||coord.w==${TUSSOK}.||coord.w==${WHEAT_TILE}.||coord.w==${STUBBLE_TILE}.||coord.w==${TORCH}.)gl_Position=vec4(2.);
 }`,`void main(){}`);
 const worldProgram=program(`
 layout(location=0) in vec4 coord;
+uniform vec2 chunkOffset;
 layout(location=1) in vec4 attr;
 layout(location=2) in vec4 color;
 out vec3 world;
@@ -5161,7 +5180,7 @@ out vec4 tint;
 flat out int tile;
 `+renderCode+`
 void main(){
-  world=coord.xyz;
+  world=coord.xyz+vec3(chunkOffset.x,0.,chunkOffset.y);
   tile=int(coord.w);
   props=attr;
   tint=color;
@@ -5239,8 +5258,8 @@ void main(){
   // Lire le côté visible de la surface. La hauteur du plafond permet aussi
   // de plonger dans le noir une galerie creusée à flanc de montagne.
   vec3 air=world-ray*.006;
-  vec2 uvRoof=(air.xz+128.)/256.;
-  float cave=depths*step(air.y,texture(roofMap,uvRoof).r*255.);
+  vec2 uvRoof=air.xz/vec2(textureSize(roofMap,0))+.5;
+  float cave=depths*step(air.y,texture(roofMap,uvRoof).r*255.)*(max(abs(air.x),abs(air.z))<127.98?1.:0.);
   float placed=0.;
   if(cave>0.)placed=texture(lightMap,vec3(uvRoof,air.y/float(textureSize(lightMap,0).z))).r;
   float carried=torchPoint.w*(1.-smoothstep(.65,7.8,distance(world,torchPoint.xyz)));
@@ -5339,6 +5358,7 @@ gl.uniform1i(gl.getUniformLocation(worldProgram,'atlas'),0);
 gl.uniform1i(gl.getUniformLocation(worldProgram,'shadows'),1);
 const roofHeights=new Uint8Array(L),roofMap=gl.createTexture(),lightMap=gl.createTexture();
 let roofDirty=true;
+const hOffset=gl.getUniformLocation(worldProgram,'chunkOffset'),hShadow=gl.getUniformLocation(shadowProgram,'chunkOffset');
 gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofMap);
 gl.texStorage2D(gl.TEXTURE_2D,1,gl.R8,N,N);
 gl.uniform1i(gl.getUniformLocation(worldProgram,'roofMap'),2);
@@ -5431,8 +5451,12 @@ function lights(){
       glow[k]=level
     }
   }
-  for(let i=cells.indexOf(19);i>=0;i=cells.indexOf(19,i+1))shine(i,6,40);
-  for(let i=cells.indexOf(MOONLAMP);i>=0;i=cells.indexOf(MOONLAMP,i+1))shine(i,8,28);
+  if(horizon){
+    for(const i of horizon.lamps)if(cells[i]===19)shine(i,6,40);else if(cells[i]===MOONLAMP)shine(i,8,28)
+  }else{
+    for(let i=cells.indexOf(19);i>=0;i=cells.indexOf(19,i+1))shine(i,6,40);
+    for(let i=cells.indexOf(MOONLAMP);i>=0;i=cells.indexOf(MOONLAMP,i+1))shine(i,8,28)
+  }
   for(const [k,power] of redPower)if(power&&cells[k]===RED_LAMP)shine(k,6,40);
   for(const i of torchCells){
     const {x,z}=torchPose(cells[i]);
@@ -6334,7 +6358,7 @@ function meshChunk(cx,cz,wetOnly=false){
       const coldKiln=tile===KILN&&!ovens()[loc]?.left;
       for(let f=0;f<6;f++){
         let {n,points}=faces[f], xx=x+n[0],yy=y+n[1],zz=z+n[2],near=get(xx,yy,zz);
-        if(opaque(near)||near===tile||yy<0)continue;
+        if(opaque(near)||near===tile||yy<0||horizon&&(xx< -B||zz< -B||xx>=B||zz>=B))continue;
         const material=tile===RED_LAMP&&redPower.has(loc)?LAMP_LIT:faceTile(tile,f);
         const variation=1+(((Math.imul(x,131)^Math.imul(z,751)^y*59)&15)-8)*(grassBlock(tile)||foliage(tile) ? .006 : .0028);
         let shade=variation;
@@ -6355,8 +6379,9 @@ function meshChunk(cx,cz,wetOnly=false){
   }
   const key=cx+cz*(N/NEAR), chunk=chunks[key]||{};
   chunk.x=x0+NEAR/2;chunk.z=z0+NEAR/2;chunk.hi=hi;
-  if(!wetOnly){chunk.main=base.send(chunk.main);shadowDirty=true}
+  if(!wetOnly){chunk.main=base.send(chunk.main);chunk.dx=chunk.dz=0;shadowDirty=true}
   chunk.wet=water.send(chunk.wet);chunk.hot=molten.send(chunk.hot);
+  chunk.wx=chunk.wz=0;
   chunks[key]=chunk
 }
 function buildAll(){
@@ -6676,8 +6701,9 @@ function landscape(t,dt,camera,day,weather){
       box(x-.25*a+.07*sin(8*a),y+.08+1.4*a,z+.07*sin(a*12),u,u,u,0x897783,t*.45,-4,.56*(1-a))
     }
   }
-  for(const [x,y,z,w,h,d] of clouds){
-    let a=(x+520+t*.66)%480-240;
+  for(const [x,y,z0,w,h,d] of clouds){
+    const z=horizon?((z0+720-horizon.oz%480)%480+480)%480-240:z0;
+    let a=(x+1000+t*.66-(horizon?.ox||0)%480)%480-240;
     if((a-camera.x)*sin(camera.yaw)-(z-camera.z)*cos(camera.yaw)>-16)box(a,y+max(SEA-12,camera.y-31),z,w,h,d,0xffffff,0,-2)
   }
   if(smoke&&get(smoke[0],smoke[1]-1,smoke[2])===21)for(let k=0;k<8;k++){
@@ -6856,6 +6882,7 @@ function render(cam,t,dt,day,range=202){
   const weather=world?.biomes&&!cam.menu?climateAt(x,z):[0,0,0];
   const visible=[];
   for(let chunk of chunks){
+    if(!chunk?.main)continue;
     let dx=chunk.x-x,dz=chunk.z-z,dist=dx*dx+dz*dz;
     if(dist>(range+13)**2)continue;
     const front=sx*dx-cx*dz,side=abs(cx*dx+sx*dz);
@@ -6871,12 +6898,13 @@ function render(cam,t,dt,day,range=202){
     gl.uniform1f(gl.getUniformLocation(shadowProgram,'lift'),SEA-12);
     gl.bindFramebuffer(gl.FRAMEBUFFER,shadowBuffer);
     gl.viewport(0,0,D,D);gl.clear(gl.DEPTH_BUFFER_BIT);
-    for(let c of chunks)draw(c.main);
+    for(let c of chunks)if(c?.main){gl.uniform2f(hShadow,c.dx||0,c.dz||0);draw(c.main)}
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);shadowDirty=false
   }
   function uniforms(p){
     gl.useProgram(p);
     const uni=n=>gl.getUniformLocation(p,n);
+   if(p===skyProgram)gl.uniform1i(uni('finiteValley'),horizon?0:1);
     gl.uniform3f(uni('eye'),x,y,z);gl.uniform3fv(uni('forward'),ahead);gl.uniform3fv(uni('right'),across);gl.uniform3fv(uni('up'),above);
     gl.uniform2f(uni('lens'),lens*w/h,lens);gl.uniform1f(uni('day'),day);
     gl.uniform3fv(uni('climate'),weather);
@@ -6889,13 +6917,16 @@ function render(cam,t,dt,day,range=202){
   gl.viewport(0,0,w,h);gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);uniforms(skyProgram);gl.drawArrays(gl.TRIANGLES,0,3);
   uniforms(worldProgram);gl.enable(gl.DEPTH_TEST);
-  for(let c of visible){draw(c.main);draw(c.hot)}
+  if(horizon)drawHorizonDistance();
+  for(let c of visible){gl.uniform2f(hOffset,c.dx||0,c.dz||0);draw(c.main);gl.uniform2f(hOffset,c.wx||0,c.wz||0);draw(c.hot)}
+  gl.uniform2f(hOffset,0,0);
   landscape(t,dt,cam,day,weather);
   draw(fireMesh);
   if(cam.external){uniforms(playerProgram);drawPlayer(t);uniforms(worldProgram)}
   gl.enable(gl.CULL_FACE);draw(dynamic);
   gl.enable(gl.BLEND);gl.depthMask(false);gl.disable(gl.CULL_FACE);
-  for(let i=visible.length-1;i>=0;i--)draw(visible[i].wet);
+  for(let i=visible.length-1;i>=0;i--){const c=visible[i];gl.uniform2f(hOffset,c.wx||0,c.wz||0);draw(c.wet)}
+  gl.uniform2f(hOffset,0,0);
   gl.enable(gl.CULL_FACE);draw(translucent);
   if(playing&&!paused&&!clean&&!cam.external&&!riding){
     const id=hotbar[selected];
@@ -6907,6 +6938,7 @@ function render(cam,t,dt,day,range=202){
 /* Objet tenu devant la caméra, avec sa propre perspective. */
 const itemProgram=program(`
 layout(location=0) in vec4 coord;
+uniform vec2 chunkOffset;
 layout(location=1) in vec4 attr;
 uniform vec4 pose;
 uniform vec2 size;
@@ -7436,6 +7468,11 @@ function resize(){
 }
 resize();window.addEventListener('resize',resize);
 function panorama(t){
+ if(horizon&&horizon.ready){
+  const x=avatar.x+16,z=avatar.z+24;
+  const y=Math.min(H+6,Math.max(SEA+14,surface(floor(x),floor(z))+8,surface(floor(avatar.x),floor(avatar.z))+11));
+  return {x,y,z,yaw:-.59+.02*sin(t*.1),pitch:-.23,menu:true,fov:57}
+ }
  let aspect=scene.width/scene.height;
  let narrow=aspect<.9;
   return {x:18.3,y:SEA+(narrow?10.9:10),z:narrow?35:30.3,yaw:(narrow?-.49:-.541)-(narrow?0:Math.atan(min(.42,aspect*.225)))+.009*sin(t*.13),pitch:(narrow?-.12:-.051)+.005*cos(t*.17),menu:true,fov:narrow?72:aspect<1.4?64:55}
@@ -7953,6 +7990,7 @@ function syncKilnClock(){
 function stepKilns(dt){
   if(!world||!Number.isFinite(dt)||dt<=0)return;
   for(const [key,job] of Object.entries(ovens())){
+    if(horizon&&!awake54(+key))continue;
     if(!job.left)continue;
     const k=+key;
     if(cells[k]!==KILN){releaseStation(k);continue}
@@ -7984,10 +8022,10 @@ function stepKilns(dt){
 }
 
 /* Les sauvegardes ne stockent que les changements par rapport à la graine. */
-const storageKey='cimes.local.v1', defaults={sound:true,speed:1,view:74,range:188,cycle:true,coords:false,step:true,monsters:true};
+const storageKey='cimes.local.v1', defaults={sound:true,speed:1,view:74,range:188,cycle:true,coords:false,coords54:true,step:true,monsters:true};
 let prefs={...defaults},worlds=[],current,world,playing=false,dialog='',paused=false,locked=false,drag=false,saveError=false;
 // Un menu suspend les commandes du joueur. Seule la défaite suspend la partie visible.
-const worldRunning=()=>playing&&!document.hidden&&dialog!=='defeat';
+const worldRunning=()=>playing&&!document.hidden&&dialog!=='defeat'&&!loading54&&!horizon?.waiting;
 const starter=[1,2,3,5,8,6,9,10,19], keys=new Set(), actions=[], redo=[];
 const hotbar=[...starter];
 const avatar={x:6.5,y:17,z:21.5,yaw:-.31,pitch:-.054,fly:false,ground:false,vy:0};
@@ -8128,7 +8166,7 @@ function remember(){
      worlds=data.worlds.map(validWorld);
      current=worlds.length?floor(number(data.current,0,worlds.length-1,0)):-1;
      const p=data.prefs||{};
-     for(let k of ['cycle','sound','step','coords','monsters'])if(typeof p[k]==='boolean')prefs[k]=p[k];
+     for(let k of ['cycle','sound','step','coords','coords54','monsters'])if(typeof p[k]==='boolean')prefs[k]=p[k];
      prefs.view=number(p.view,55,100,74);prefs.speed=number(p.speed,.3,2.4,1);prefs.range=number(p.range,64,220,188);
      return
    }
@@ -8136,6 +8174,8 @@ function remember(){
  worlds=[fitLodgeDoor(fresh())];current=0
 }
 function persistWorlds(list,active){
+ rememberPreferences54();
+ if(list.some(w=>w.infinite)){const choice=list[active];list=list.filter(w=>!w.infinite);active=Math.max(0,list.indexOf(choice))}
  try{
    localStorage.setItem(storageKey,JSON.stringify({worlds:list,current:active,prefs}));
    saveError=false;
@@ -8146,6 +8186,7 @@ function persistWorlds(list,active){
  }
 }
 function save(){
+ if(horizon&&world?.infinite)return saveHorizon();
  if(world){
    const {x,y,z,yaw,pitch,fly}=avatar;
    world.pose={x,y,z,yaw,pitch,fly};world.clock=clockHour;world.selected=selected;
@@ -8183,6 +8224,8 @@ function save(){
  if(!persistWorlds(worlds,current)&&!warned)toast('Sauvegarde locale indisponible. Exporte ton monde dans « Mes mondes ».',5200)
 }
 function loadWorld(i){
+ if(worlds[i]?.infinite)return enterHorizon(worlds[i]);
+ closeHorizon();
  fuseSound.stop();
  riding=pushedTrain=null;trains.length=0;occupiedSensors.clear();
  pistonMotions.clear();movingBlocks.clear();
@@ -8475,6 +8518,10 @@ function villageShelter(a){
   return false
 }
 function stepVillage(dt){
+  if(horizon&&!active54(hamlet.cx,hamlet.cz,4)){
+    for(const a of villagers){if(!a.hp)a.healAt+=dt;if(a.angry)a.until+=dt}
+    return
+  }
   const normal=villageRoutine(),danger=villagers.some(villageShelter);
   for(const a of villagers){
     if(!a.hp){
@@ -8571,6 +8618,7 @@ function villagerTarget(){
   return villagerOnRay(p,dir,trace(p,dir,4.7,true),fine?.41:.51)?.resident||null
 }
 function homePoint(){
+ if(horizon){horizonHome();return}
  riding=null;
  if(hamlet&&world?.villageStart){
    const [u,v]=hamlet.spawn,x=hamlet.cx+u+.5,z=hamlet.cz+v+.5;
@@ -8659,8 +8707,9 @@ function showStats(){
      tag.title=depth?area+' · '+stratum+' · '+depth+' blocs sous terre':'Carte des biomes (M)'
    }
  }
- $('#coords').hidden=!prefs.coords;
- if(prefs.coords)$('#coords').textContent=[avatar.x,avatar.y,avatar.z].map(floor).join(' ');
+ const coords=horizon?prefs.coords54:prefs.coords;
+ $('#coords').hidden=!coords;
+ if(coords)$('#coords').textContent=[avatar.x+(horizon?.ox||0),avatar.y,avatar.z+(horizon?.oz||0)].map(floor).join(' ');
  const label=$('#wildName');
  const available=world&&!clean&&viewMode!==2&&!hunt.target?.m;
  const vehicle=available?wagonTarget():null;
@@ -9202,6 +9251,7 @@ function stepTrains(dt){
   const walk=!riding&&avatar.ground&&!avatar.fly&&!keys.has('Space')?walkingIntent():null;
   for(const tr of [...trains]){
     const broken=tr.cars.find(c=>!isRail(cells[c.k]));
+    if(horizon&&!tr.cars.includes(riding)&&tr.cars.every(c=>!awake54(c.k)))continue;
     if(broken){dismantleWagon(tr,broken);continue}
     const driver=riding&&tr.cars.includes(riding);
     const facing=driver&&cos(avatar.yaw-heading(wagonAt(riding)))<0?-1:1;
@@ -9780,7 +9830,7 @@ function loadCargo(car,k){
 // 8 blocs/s, deux wagons consécutifs ont chacun le temps d'échanger un objet.
 function stepFreight(dt){
   for(const tr of trains)for(const car of tr.cars){
-    if(car.id!==CARGO)continue;
+    if(car.id!==CARGO||horizon&&!awake54(car.k))continue;
     // Conserver la fraction d'image au-delà du délai pour tenir la cadence à l'arrêt.
     const wait=car.freightWait>0?car.freightWait-dt:0;
     if(wait>1e-8){car.freightWait=wait;continue}
@@ -9816,6 +9866,7 @@ function stepFixedHoppers(){
   // par étape, quel que soit l'ordre de construction de la chaîne.
   for(const k of hoppers){
     if(redPower.has(k))continue;
+    if(horizon&&!awake54(k))continue;
     const q=hopperOutput(k);
     const item=planHopperIntake(k,q);
     if(item)pulls.push([k,item]);
@@ -9913,6 +9964,7 @@ function stepGroundLoot(dt){
   let source;
   for(let i=groundLoot.length-1;i>=0;i--){
     const p=groundLoot[i];
+    if(horizon&&!active54(p.x,p.z))continue;
     p.age+=dt;
     if(p.age>=lootLifetime){groundLoot.splice(i,1);continue}
     // Un support peut disparaître sous le lot (minage, trappe, explosion).
@@ -10274,6 +10326,7 @@ function stepPlates(){
   for(const m of monsters)pressPlates(m,breeds[m.kind].r);
   for(const a of fauna.animals)if(!a.dead)pressPlates(a,a.species?.r??.25,a.y+(a.jump||0));
   for(const [k,end] of plateUntil){
+    if(horizon&&!awake54(k))continue;
     const on=elapsed<end;
     if(!on)plateUntil.delete(k);
     if(on===redOutputs.has(k))continue;
@@ -10330,6 +10383,7 @@ function detectProjectiles(p,dir,length){
 }
 function stepDetectors(){
   for(const [k,end] of detectors){
+    if(horizon&&!awake54(k))continue;
     const {x0,x1,y,z0,z1}=detectorBeam(k);
     const aligned=(x,z)=>x>=x0&&x<x1&&z>=z0&&z<z1;
     const within=h=>h>=y&&h<y+1;
@@ -10405,6 +10459,7 @@ function runSignal(){
   for(const k of redNodes){
     const b=circuitType(cells[k]);
     if(isRelay(b)||b===RED_TORCH){
+      if(horizon&&!awake54(k))continue;
       const rel=isRelay(b),back=rel?-relayDir(b):0,support=supportOf(k);
       const desired=rel?canStep(k,back)&&power.has(k+back)&&emits(k+back,k):
         support>=0&&!input(support,k)&&cells[support]!==RED_BLOCK;
@@ -10426,6 +10481,12 @@ function runSignal(){
   return power
 }
 function stepCircuits(dt){
+  if(horizon){
+    for(const [k,end] of redButtons)if(!awake54(k))redButtons.set(k,end+dt);
+    for(const [k,end] of plateUntil)if(!awake54(k))plateUntil.set(k,end+dt);
+    for(const [k,event] of redDelays)if(!awake54(k))event.at+=dt;
+    for(const [k,end] of detectors)if(end>0&&!awake54(k))detectors.set(k,end+dt)
+  }
   if(elapsed>=redRetryAt){redRetryAt=Infinity;redDirty=true}
   for(const [k,end] of redButtons)if(elapsed>=end){redButtons.delete(k);redDirty=true}
   if(redPlates.size)stepPlates();
@@ -10444,6 +10505,10 @@ function stepCircuits(dt){
   redPower=runSignal();
   const drives=[],doors=[];
   for(const k of redNodes){
+    if(horizon&&!awake54(k)){
+      if(previous.has(k))redPower.set(k,previous.get(k));else redPower.delete(k);
+      continue
+    }
     const b=cells[k],on=redPower.has(k);
     if(isTurnout(b)){updateTurnout(k);continue}
     if(isArrowTrap(b)){
@@ -10746,6 +10811,7 @@ function harvest({x,y,z,b}){
   swing=elapsed;effect(0,1.34,.34);hit=trace()
 }
 function villageDawn(){
+  if(horizon)horizonVillageDawn();
   world.trade={};changed=true;
   // Seuls les plants récoltés et laissés en place repoussent.
   for(const [k,id] of editMap){
@@ -11895,13 +11961,13 @@ function attackNearby(){
 }
 function defeat(m,trap=false,resident=null){
   for(const a of villagers)if(a.angry)calmResident(a);
-  resetHunt();homePoint();save();
+  resetHunt();if(!horizon)homePoint();else{riding=null;world.data54.respawn=true}save();
   panel('defeat','Défaite',play);
   node('p',undefined,'',resident?villagePeople[resident.id].name+' a défendu le hameau. Les habitants ont retrouvé leur calme.':
     trap?'Un piège à flèches t’a touché.':m?'Tu as succombé à une attaque de '+monsterName(m)+'.':'Tu étais trop près de l’explosion.');
   node('p',undefined,'hint','Tes constructions et ton inventaire sont intacts. Tu seras à l’abri pendant 12 secondes au point de départ.');
   hunt.grace=12;
-  button('Réapparaître',play,'yes');
+  button('Réapparaître',horizon?horizonHome:play,'yes');
   button('Menu principal',home)
 }
 function hitPlayer(m,power=0,trap=false,resident=null){
@@ -12471,6 +12537,7 @@ function capture(){
 function play(){
  if(!worlds.length)return worldCreate();
  const first=!playing;clean=false;
+ if(first)rememberSelection();
  playing=true;paused=false;dialog='';clearKeys();display();showStats();huntHud();
  fuseSound.unlock();fuseSound.update();
  $('#toast').hidden=true;
@@ -12479,7 +12546,8 @@ function play(){
    const dig=world.survival?'Maintenir pour récolter':'Casser';
    $('#tutorial').innerHTML=fine?'<kbd>ZQSD</kbd> ou <kbd>WASD</kbd> Se déplacer　 <kbd>Espace</kbd> Sauter　 '+special+'　 <kbd>E</kbd> Inventaire<br>Clic gauche · '+dig+'　 Clic droit · Poser　 <kbd>I</kbd> Personnage　 <kbd>V</kbd> Vue　 <kbd>Échap</kbd> Menu':'Glisse pour regarder · − '+dig+' · + Poser · ↑ Sauter · ••• Inventaire';
    tutorialEnd=performance.now()+(fine?10500:6200);
-    if(riding)wagonHelp(trainOf(riding));
+    if(horizon){$('#tutorial').textContent=world.mode==='tour'?'Monte dans le wagon devant toi. Z pour partir vers l’est · Espace pour freiner · M pour la carte':'Horizons infinis · M pour la carte · Échap pour le guide · Graine '+world.seed;tutorialEnd=performance.now()+12000}
+    else if(riding)wagonHelp(trainOf(riding));
     else if(world.hopperWorkshop){
       $('#tutorial').textContent=world.survival?'Mine le minerai rouge à gauche, puis coupe le levier central. Menu → Guide de l’atelier':'Passe en Survie dans les options pour activer les entonnoirs. Menu → Guide de l’atelier';
       tutorialEnd=performance.now()+14000
@@ -12491,20 +12559,24 @@ function play(){
 }
 function pause(){
  if(!playing||paused)return;
- panel('pause','Menu du jeu',play);save();
- node('p',undefined,'hint',world.name+(world.survival?' · Survie':' · Créatif')+(saveError?' · Sauvegarde indisponible':' · Partie sauvegardée'));
+ panel('pause','Menu du jeu',play);if(horizon)horizon.problem=false;const saved=save();
+ const name=world.name+(world.survival?' · Survie':' · Créatif');
+ const line=node('p',undefined,'hint',name+(horizon?' · Enregistrement…':saveError?' · Sauvegarde indisponible':' · Partie sauvegardée'));
+ if(horizon)saved.then(ok=>line.textContent=name+(ok?' · Partie sauvegardée':' · Échec de la sauvegarde'));
  node('p',undefined,'hint',world.survival?'Le monde continue. Les créatures peuvent encore t’attaquer.':'Le monde continue pendant que le menu est ouvert.');
  button('Reprendre',play,'yes');
  if(world.hopperWorkshop)button('Guide de l’atelier',hopperGuide);
+ if(horizon)button('Guide d’exploration',horizonGuide);
  if(world.biomes)button('Carte des biomes',showAtlas);
  button('Inventaire',inventory);
  button('Artisanat',()=>openCraft());
  button('Commandes et options',options);
- button('Retour au point de départ',()=>{homePoint();hunt.grace=6;save();play()});
+ button('Retour au point de départ',()=>{if(horizon)return horizonHome();homePoint();hunt.grace=6;save();play()});
  button('Menu principal',home)
 }
 function resumePause(){paused=false;pause()}
 function showAtlas(){
+ if(horizon)return showHorizonAtlas();
  if(!playing||!world.biomes)return;
  panel('atlas','Carte des biomes',dialog==='pause'?resumePause:play,true);
  const wrap=node('div',undefined,'atlas'),map=node('div',wrap,'atlasMap'),side=node('div',wrap,'atlasSide');
@@ -12683,7 +12755,7 @@ function options(){
  }
  option('sound','Bruitages','checkbox');
  option('step','Monter les marches automatiquement','checkbox');
- option('coords','Afficher les coordonnées','checkbox');
+ option(horizon?'coords54':'coords','Afficher les coordonnées','checkbox');
  option('cycle','Cycle jour et nuit','checkbox');
  option('monsters','Monstres','checkbox');
  option('speed','Sensibilité','range',.3,2.4,.1);
@@ -14131,6 +14203,8 @@ function drawWorkshop(body){
 }
 function worldSelect(){
  panel('worlds','Mes mondes',home,true);
+ const picks=node('div',undefined,'row');
+ button('Horizons infinis',()=>worldCreate(undefined,false,'natural'),'yes',picks);button('La grande traversée',()=>worldCreate(undefined,false,'tour'),'tiny',picks);
  const row=node('div',undefined,'row buttons');
  button('Créer un monde',worldCreate,'yes',row);button('Importer',importWorld,'',row);
  button('Atelier des entonnoirs',()=>worldCreate(undefined,true),'tiny');
@@ -14141,8 +14215,8 @@ function worldSelect(){
  worlds.forEach((item,i)=>{
    let tile=node('div',undefined,'world'+(i===current?' active':''));
    let label=node('div',tile);
-   node('b',label,'',item.name);node('div',label,'hint',(item.survival?'Survie · ':'Créatif · ')+(item.biomes?'Biomes · ':'Classique · ')+(item.plain?'Prairie · ':'')+'Graine '+item.seed+' · '+item.blocks.length+' bloc'+(item.blocks.length>1?'s modifiés':' modifié'));
-   button('Jouer',()=>{if(i!==current)loadWorld(i);save();play()},'yes',tile);
+   node('b',label,'',item.name);node('div',label,'hint',item.infinite?((item.survival?'Survie':'Créatif')+' · Horizons infinis · Graine '+item.seed):(item.survival?'Survie · ':'Créatif · ')+(item.biomes?'Biomes · ':'Classique · ')+(item.plain?'Prairie · ':'')+'Graine '+item.seed+' · '+item.blocks.length+' bloc'+(item.blocks.length>1?'s modifiés':' modifié'));
+   button('Jouer',()=>{if(item.infinite&&item!==world)return enterHorizon(item);if(i!==current)loadWorld(i);save();play()},'yes',tile);
    let buttons=node('div',tile,'row');
    button('Exporter',()=>exportWorld(i),'tiny',buttons);
    button('Renommer',()=>worldCreate(i),'tiny',buttons);
@@ -14409,7 +14483,7 @@ function hopperWorkshop(item){
     id,k:at(2-i,2,-5),dir:1,t:.5,fuel:0,cargo:id===CARGO?{}:undefined
   })))]
 }
-function worldCreate(i,workshop=false){
+function worldCreate(i,workshop=false,hMode=''){
  const rename=Number.isInteger(i);
  panel('create',rename?'Renommer':'Nouveau monde',worldSelect);
  const field=(title,value)=>{
@@ -14421,11 +14495,23 @@ function worldCreate(i,workshop=false){
  if(seed){
    const selectLabel=node('label',undefined,'','Terrain');
    type=node('select');selectLabel.htmlFor=type.id='kind';
-   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes','Atelier ferroviaire','Expédition souterraine','Atelier des pièges','Hameau du Moulin','Atelier des entonnoirs'])node('option',type,'',option);
+   for(const option of ['Biomes avec chalet','Biomes avec prairie plane de 81 × 81 blocs','Vallée classique avec chalet','Prairie classique de 81 × 81 blocs','Atelier de redstone','Atelier des portes','Atelier des trappes','Atelier ferroviaire','Expédition souterraine','Atelier des pièges','Hameau du Moulin','Atelier des entonnoirs','Horizons infinis','La grande traversée'])node('option',type,'',option);
+   const startLabel=node('label',undefined,'','Départ');startLabel.htmlFor='arrival54';
+   const arrival=node('select');arrival.id='arrival54';
+   for(const [id,title] of [['natural','Terrain naturel'],['lodge','Avec chalet'],['flat','Prairie plane · 81 × 81']])node('option',arrival,'',title).value=id;
    seed.placeholder='Aléatoire';
    const detail=node('p',undefined,'hint');
    const defaultName=name.value;
    type.onchange=()=>{
+     const endless=type.selectedIndex===12,tour=type.selectedIndex===13;
+     startLabel.hidden=arrival.hidden=!endless;
+     if([defaultName,'Horizons infinis','La grande traversée','Atelier des entonnoirs'].includes(name.value))
+       name.value=endless?'Horizons infinis':tour?'La grande traversée':defaultName;
+     if(tour||endless){
+       if(tour){mode.selectedIndex=1;mode.dispatchEvent(new Event('change'))}
+       detail.textContent=tour?'Monde d’essai · Traverse l’ancienne frontière en wagon, puis reviens au chalet.':'Explore sans bord de carte. Laisse la graine vide pour tirer de nouveaux biomes au hasard. Carte et repères avec M.';
+       return
+     }
      if(type.selectedIndex===11){
        if(name.value===defaultName)name.value='Atelier des entonnoirs';
        mode.selectedIndex=1;mode.dispatchEvent(new Event('change'));
@@ -14465,13 +14551,18 @@ function worldCreate(i,workshop=false){
    };
    mode=modeField(undefined,false);
    if(workshop)type.selectedIndex=11;
+   if(hMode)type.selectedIndex=hMode==='tour'?13:12;
    type.onchange()
  }
  const ok=button(rename?'Enregistrer':'Créer et jouer',()=>{
    if(!name.value.trim()){name.focus();return}
-   if(rename){worlds[i].name=name.value.trim();save();worldSelect();return}
+   if(rename){worlds[i].name=name.value.trim();if(worlds[i].infinite)db54.save(worlds[i]).then(ok=>{if(!ok)toast('Renommage non sauvegardé.')});else if(world?.infinite)persistWorlds(worlds,current);else save();worldSelect();return}
    let value=seed.value.trim();
    let id=!value?floor(Math.random()*1e8):/^-?\d+$/.test(value)?Number(value)|0:[...value].reduce((k,g)=>Math.imul(k,31)+g.codePointAt(0)|0,17);
+   if(type.selectedIndex>=12){
+     const tour=type.selectedIndex===13;
+     return newHorizon(name.value.trim(),tour?'tour':$('#arrival54').value,tour&&!value?6349:id,mode.selectedIndex===1)
+   }
    let item=fresh(name.value.trim(),id);item.plain=type.selectedIndex%2===1;item.biomes=type.selectedIndex<2;item.survival=mode.selectedIndex===1;
    const expedition=type.selectedIndex===8;
    item.villageStart=type.selectedIndex===10;
@@ -14539,8 +14630,15 @@ function confirmDelete(i){
  node('p',undefined,'','Supprimer définitivement « '+item.name+' » et ses constructions de ce navigateur ?');
  node('p',undefined,'hint','Les copies déjà exportées seront conservées.');
  button('Annuler',worldSelect,'yes');
- button('Supprimer ce monde',()=>{
+ button('Supprimer ce monde',async()=>{
    if(worlds[i]!==item)return worldSelect();
+   if(item.infinite){
+     if(!await db54.remove(item)){toast('Suppression impossible. Ton monde est conservé.');return}
+     worlds.splice(i,1);
+     if(world===item){loadWorld(worlds.findIndex(w=>!w.infinite));rememberSelection()}
+     else current=worlds.indexOf(world);
+     worldSelect();toast('Monde supprimé.');return
+   }
    const remaining=worlds.filter(w=>w!==item);
    const next=current===i?(remaining.length?0:-1):remaining.indexOf(world);
    if(!persistWorlds(remaining,next)){
@@ -14548,12 +14646,16 @@ function confirmDelete(i){
      return
    }
    worlds=remaining;
-   if(current===i)loadWorld(next);else current=next;
+   if(current===i)loadWorld(worlds[next]?.infinite?worlds.findIndex(w=>!w.infinite):next);else current=next;
    worldSelect();
    toast('Monde supprimé.',1600)
  },'danger')
 }
 function exportWorld(i){
+ if(worlds[i].infinite){
+   const w=worlds[i];if(world===w)saveHorizon();
+   return db54.exportWorld(w).catch(()=>toast('Export impossible. Garde cet onglet ouvert pour réessayer.'))
+ }
  save();
  const url=URL.createObjectURL(new Blob([JSON.stringify({cimes:1,world:worlds[i]})],{type:'application/json'}));
  const a=document.createElement('a');a.href=url;
@@ -14565,17 +14667,21 @@ function importWorld(){
  input.onchange=async()=>{
    let file=input.files[0];if(!file)return;
    try{
+    if(await db54.isV2(file)){
+      const imported=reviveHorizon(await db54.importWorld(file));
+      worlds.push(imported);worldSelect();toast('Monde Horizons importé.');return
+    }
     if(file.size>32*1024*1024)throw Error();
     let data=JSON.parse(await file.text());
     if(data.cimes!==1)throw Error();
     worlds.push(validWorld(data.world));
     if(worlds.length===1)loadWorld(0);
-    save();worldSelect();toast('Monde importé.')
+    if(world?.infinite)persistWorlds(worlds,current);else save();worldSelect();toast('Monde importé.')
    }catch(e){toast('Impossible de lire ce fichier de monde Cimes.')}
  };
  input.click()
 }
-$('#play').onclick=play;$('#worlds').onclick=worldSelect;$('#options').onclick=options;
+$('#play').onclick=async()=>{await horizonsReady;let uid;try{uid=localStorage.getItem('cimes.last54')}catch{}const w=worlds.find(w=>w.infinite&&w.uid===uid)||(!world&&worlds.find(w=>w.infinite));if(w&&world!==w)return enterHorizon(w);play()};$('#worlds').onclick=worldSelect;$('#options').onclick=options;
 $('#sound').onclick=switchSound;$('#close').onclick=back;
 $('#inventory').onclick=inventory;$('#pause').onclick=pause;
 $('#viewBtn').onclick=cycleView;
@@ -14704,7 +14810,1753 @@ for(let [id,action] of [['rise','Space'],['descend','ShiftLeft'],['breakBlock',0
 $('#fly').onclick=toggleFlight;
 scene.addEventListener('webglcontextlost',e=>{e.preventDefault();save();toast('Rendu 3D interrompu. Rouvre le fichier pour reprendre.',30000)});
 scene.addEventListener('webglcontextrestored',()=>location.reload());
-remember();soundIcon();loadWorld(current);home();
+// Génération pure, partagée par le jeu et le Worker. Les entrées X et Z
+// sont toujours absolues, y compris les ancrages situés chez un voisin.
+function horizonGenerator(seed,mode){
+  const {min,max,abs,imul,floor,sqrt,sin,cos}=Math;
+  const SEA=68,H=136,STRIDE=256;
+  const [MEADOW,FOREST,TAIGA,ALPINE,DESERT,CANYON,SAVANNA,MARSH,BEACH,LAKE,OCEAN]=[0,1,2,3,4,5,6,7,8,9,10];
+  const WATER=7,ICE=35,SANDSTONE=49,REDROCK=50,CACTUS=51,DRYGRASS=52,ACACIA=53,WILLOW=54,FROSTPINE=55,REED=56,TUSSOK=57,MUD=58,OCHRE=59;
+  const stripes=[REDROCK,REDROCK,OCHRE,REDROCK,REDROCK,SANDSTONE,OCHRE,REDROCK,REDROCK,REDROCK,OCHRE];
+  const flat=mode==='flat',lodge=mode==='lodge'||mode==='tour';
+  const sites=horizonSites(seed,mode);
+  const hermite=t=>t*t*(3-2*t);
+  const smooth=(a,b,x)=>hermite(min(1,max(0,(x-a)/(b-a))));
+  const mix=(a,b,t)=>a+(b-a)*t;
+  // Séparer les flux du climat, des filons, des galeries et de la flore.
+  // Au-delà de 32 bits, inclure également les parties hautes de X et Z.
+  function bits(x,z,stream){
+    let a=seed^imul(x,374761393)^imul(z,668265263)^imul(stream,1597334677);
+    if(x>2147483647||x< -2147483648||z>2147483647||z< -2147483648)
+      a^=imul(floor((x+2147483648)/4294967296),1597637951)^imul(floor((z+2147483648)/4294967296),1431374977);
+    a=imul(a^(a>>>16),0x7feb352d);a=imul(a^(a>>>15),0x846ca68b);
+    return (a^(a>>>16))>>>0
+  }
+  function noise(x,z,scale,stream){
+    const u=x/scale+.328*stream,v=z/scale+.642*stream,i=floor(u),j=floor(v);
+    const a=hermite(u-i),b=hermite(v-j);
+    return mix(mix(bits(i,j,stream),bits(i+1,j,stream),a),
+               mix(bits(i,j+1,stream),bits(i+1,j+1,stream),a),b)/2147483648-1
+  }
+  function random(x,z,stream){
+    let state=bits(x,z,stream);
+    return ()=>{
+      state=state+0x6d2b79f5|0;
+      let n=imul(state^state>>>15,state|1);
+      n^=n+imul(n^n>>>7,n|61);
+      return ((n^n>>>14)>>>0)/4294967296
+    }
+  }
+  function pad(x,z){
+    const start=flat?max(abs(x),abs(z))-40:lodge?max(abs(x)-19,abs(z-4)-22):100;
+    const rail=mode==='tour'?max(-3-x,x-219,abs(z-31)-7):100;
+    return max(1-smooth(0,30,start),1-smooth(0,24,rail),sites.pad(x,z))
+  }
+  // Les grandes échelles séparent les continents. On détaille ensuite
+  // le relief sans interrompre une crête ou un cours d'eau au bord d'un chunk.
+  function column(x,z){
+    const yard=pad(x,z);
+    if(yard>=.9999)return {id:MEADOW,y:71,top:1,under:2,band:0,clear:true};
+    const small=noise(x,z,26,15),fine=noise(x,z,12,16),rough=noise(x,z,4,17);
+    const u=x+noise(x,z,145,1)*37+small*6,v=z+noise(x,z,153,2)*45+fine*4;
+    const alt=noise(u,v,382,3)+noise(u,v,130,4)*.43+noise(u,v,48,5)*.16+small*.07+fine*.03;
+    const temp=noise(u,v,322,6)+noise(u,v,108,7)*.29-.31*alt;
+    const wet=noise(u,v,212,8)+noise(u,v,78,9)*.3+small*.09;
+    const river=abs(noise(u,v,233,10)+.24*noise(u,v,101,11));
+    const spine=noise(u,v,84,12),mountain=alt-.16*temp-.15*spine;
+    const dry=smooth(.14,.46,temp)*(1-smooth(-.23,.02,wet));
+    const rim=alt-.24*noise(u,v,118,13);
+    const gorge=dry*smooth(.01,.25,rim);
+    const marsh=smooth(.25,.55,wet)*(1-smooth(-.23,.03,alt))*smooth(-.53,-.34,temp);
+    const peak=smooth(.39,1.35,mountain);
+    let h=SEA+min(5.2,(alt+.45)*15)+small*1.35+fine*.8+rough*.42;
+    h+=smooth(-.36,.60,alt)*(3.1+2*small+1.6*spine+fine);
+    h+=peak*(38+small*4+fine*3.4+rough*2.7+noise(x,z,2,18)*1.8);
+    h+=dry*(1-gorge)*(2.1+2.35*cos(x*.29+z*.16+2.7*small));
+    h+=gorge*(smooth(.07,.17,river)*7+smooth(.26,.41,river)*7);
+    h=mix(h,68.25+fine*1.6+rough*.78,marsh);
+    const channel=(1-smooth(.021,.097,river))*(1-smooth(.36,.79,alt));
+    const lake=smooth(.72,.93,wet)*(1-smooth(.04,.31,alt));
+    h=mix(h,min(h,65.3+fine+rough*.44),max(channel,lake));
+    h=mix(h,71.45,yard);
+    const y=max(50,min(127,floor(max(h,sites.minHeight(x,z)))));
+    let id=MEADOW;
+    if(yard>.50&&y>=SEA)id=MEADOW;
+    else if(marsh>.47&&y>=66&&alt>-.46)id=MARSH;
+    else if(y<SEA)id=alt<-.39?OCEAN:LAKE;
+    else if(y<=SEA+1&&(alt<-.26||channel>.19||lake>.16))id=BEACH;
+    else if(mountain>.69&&y>=82)id=ALPINE;
+    else if(temp<-.35)id=TAIGA;
+    else if(temp>.34&&wet<-.12)id=rim>.13?CANYON:DESERT;
+    else if(temp>.28&&wet<.26)id=SAVANNA;
+    else if(wet>.055+noise(u,v,92,14)*.17)id=FOREST;
+    let top=1,under=2;
+    if(id===ALPINE||id===TAIGA&&y>83+fine*2){
+      top=y<100&&rough>.31?3:12;under=3
+    }else if(id===DESERT){top=4;under=SANDSTONE}
+    else if(id===CANYON){top=y>76?OCHRE:REDROCK;under=REDROCK}
+    else if(id===SAVANNA)top=DRYGRASS;
+    else if(id===MARSH){top=y<=SEA?MUD:1;under=MUD}
+    else if(id===BEACH||id===LAKE||id===OCEAN){top=y<67&&small>.46?24:4;under=4}
+    return {id,y,top,under,band:floor(2*small+.42*fine+3),clear:yard>.46,frozen:temp<-.66&&id===LAKE}
+  }
+
+  const seams=[[48,6,14,5000,8],[25,15,26,3850,8],[98,27,39,3300,7],
+               [170,40,51,2600,6],[26,52,61,1950,5],[34,62,135,900,5]];
+  function chunk(cx,cz){
+    const x0=cx*16,z0=cz*16;
+    const cells=new Uint16Array(H*STRIDE),biomes=new Uint8Array(STRIDE),relief=new Uint8Array(STRIDE);
+    const caves=[],cleared=new Uint8Array(STRIDE);
+    for(let c=0;c<STRIDE;c++){
+      const x=x0+(c&15),z=z0+(c>>4);
+      const {id,y,top,under,band,clear,frozen}=column(x,z);
+      biomes[c]=id;relief[c]=y;cleared[c]=clear;
+      cells[c]=21;
+      for(let j=1;j<y;j++){
+        const depth=y-j;
+        cells[c+j*STRIDE]=id===CANYON&&j>=67?stripes[(j+band)%stripes.length]:
+          depth>3?3:id===DESERT&&depth===1?4:under
+      }
+      cells[c+y*STRIDE]=top;
+      for(let j=y+1;j<=SEA;j++)cells[c+j*STRIDE]=j===SEA&&frozen?ICE:WATER
+    }
+    // Galeries sinueuses. Seuls les tronçons passant dans cette colonne de
+    // terrain sont creusés. Les entrées naturelles ne traversent pas les quais.
+    const points=[],mouths=[];
+    for(let az=floor((z0-49)/32);az<=floor((z0+64)/32);az++)
+    for(let ax=floor((x0-49)/32);ax<=floor((x0+64)/32);ax++){
+      for(let level=0;level<2;level++){
+        const roll=random(ax,az,31+level);
+        let x=ax*32-x0+roll()*32,z=az*32-z0+roll()*32;
+        const mouth=level===1&&roll()<.45;
+        let y=level?(mouth?73:55)+roll()*8:7+roll()*41;
+        let angle=roll()*6.283185307,tilt=(roll()-.55)*.34;
+        const size=roll()*1.1;
+        for(let i=0;i<40;i++){
+          if(x< -49+i||x>64-i||z< -49+i||z>64-i)break;
+          x+=cos(angle);z+=sin(angle);angle+=(roll()-.5)*.64;
+          tilt=tilt*.93+(roll()-.5)*.17;
+          y=max(6,min(82,y+(mouth?-.32:0)+tilt));
+          if(mouth&&y>=66&&x>=-9&&x<=24&&z>=-9&&z<=24)mouths.push(x,z);
+          if(x< -4||z< -4||x>19||z>19)continue;
+          const r=2.15+size+.58*sin(.27*i);
+          for(let a=max(0,floor(x-r));a<=min(15,x+r);a++)
+          for(let b=max(0,floor(z-r));b<=min(15,z+r);b++){
+            const d=r*r-(a-x)**2-(b-z)**2;
+            if(d<=0)continue;
+            const c=a+16*b,dy=sqrt(d);
+            const roof=mouth&&!cleared[c]&&relief[c]>70?relief[c]:relief[c]-4;
+            const end=min(roof,y+dy);
+            for(let t=max(1,Math.ceil(y-dy));t<=end;t++)cells[c+t*STRIDE]=0
+          }
+          if(i%9===4&&x>=0&&x<16&&z>=0&&z<16)points.push(floor(x)+16*floor(z)+STRIDE*floor(y))
+        }
+      }
+    }
+    for(let k of points){
+      if(cells[k])continue;
+      while(k>=STRIDE&&!cells[k-STRIDE])k-=STRIDE;
+      if(!cells[k+STRIDE]&&k/STRIDE<relief[k&255]-3)
+        caves.push({x:x0+(k&15),z:z0+(k>>4&15),y:k>>8,kind:'gallery'})
+    }
+    // Les filons se prolongent sous les pentes selon la profondeur locale.
+    // Leur ancrage et leur trajectoire sont partagés entre toutes les zones.
+    for(let az=cz-1;az<=cz+1;az++)for(let ax=cx-1;ax<=cx+1;ax++){
+      for(const [id,lo,hi,count,size] of seams){
+        const roll=random(ax,az,80+id),n=floor(count/256+roll());
+        for(let j=0;j<n;j++){
+          let x=(ax-cx)*16+floor(roll()*16),z=(az-cz)*16+floor(roll()*16);
+          const reach=size-1;
+          if(x< -reach||z< -reach||x>15+reach||z>15+reach){
+            // Chaque ancre consomme la même suite de tirages.
+            for(let k=0;k<=size;k++)roll();
+            continue
+          }
+          const top=hi===135?max(lo,(x>=0&&x<16&&z>=0&&z<16?relief[x+z*16]:column(x0+x,z0+z).y)-1):hi;
+          let depth=lo+floor(roll()*(top-lo+1));
+          for(let t=0;t<size;t++){
+            if(x>=0&&x<16&&z>=0&&z<16&&depth>=lo&&depth<=hi){
+              const c=x+z*16,y=relief[c]-depth,k=c+y*STRIDE;
+              if(y>0&&cells[k]===3)cells[k]=id
+            }
+            const d=floor(roll()*6),step=d&1?1:-1;
+            if(d<2)x+=step;else if(d<4)depth+=step;else z+=step
+          }
+        }
+      }
+    }
+    // Une silhouette est tirée dans sa totalité avant de ne garder que
+    // les feuilles et les branches qui nous concernent (rayon maximal 5).
+    function grow(x,y,z,b){
+      if(x<0||x>=16||z<0||z>=16||y>=H)return;
+      const c=x+z*16,k=c+STRIDE*y;
+      if(cleared[c]||y<=relief[c]||y<=SEA)return;
+      if(!cells[k]||b===5)cells[k]=b
+    }
+    for(let az=floor((z0-5)/5);az<=floor((z0+20)/5);az++)
+    for(let ax=floor((x0-5)/5);ax<=floor((x0+20)/5);ax++){
+      const rand=random(ax,az,81);
+      const x=ax*5-x0+1+floor(rand()*3),z=az*5-z0+1+floor(rand()*3);
+      if(x< -5||x>20||z< -5||z>20)continue;
+      const local=x>=0&&x<16&&z>=0&&z<16,c=x+z*16;
+      const p=local?null:column(x+x0,z+z0);
+      const id=local?biomes[c]:p.id,y=local?relief[c]:p.y;
+      if(y<SEA||y>96||(local?cleared[c]:p.clear))continue;
+      const chance=rand(),group=noise(x+x0,z+z0,17,26);
+      const density=id===FOREST?.85:id===TAIGA?.77:id===ALPINE?.27:
+        id===MEADOW?.145:id===SAVANNA?.19:id===MARSH?.34:id===DESERT?.23:id===CANYON?.09:0;
+      if(!density||chance>density*(1+group*.72))continue;
+      let unsupported=false;
+      for(let j=0;j<mouths.length;j+=2){
+        if((mouths[j]-x)**2+(mouths[j+1]-z)**2<16){unsupported=true;break}
+      }
+      if(unsupported)continue;
+      if(id===DESERT||id===CANYON){
+        const h=2+floor(rand()*3);
+        for(let i=1;i<=h;i++)grow(x,y+i,z,CACTUS);
+        if(h===4&&rand()<.65){
+          const a=x+(rand()<.5?1:-1);
+          grow(a,y+2,z,CACTUS);grow(a,y+3,z,CACTUS)
+        }
+      }else if(id===SAVANNA||id===MARSH){
+        const willow=id===MARSH,h=(willow?5:4)+floor(rand()*3);
+        const side=rand()<.5?-1:1,dx=rand()<.5?side:0,dz=dx?0:side;
+        const leaf=willow?WILLOW:ACACIA;
+        for(let i=1;i<=h;i++)grow(x,y+i,z,5);
+        for(const s of [-1,1]){
+          const a=x+s*dx,b=z+s*dz,fork=y+h-(s===1?0:2);
+          grow(a,fork,b,5);grow(a,fork+1,b,5);
+          if(!willow||s===1)grow(a+s*dx,fork+1,b+s*dz,5)
+        }
+        function crown(a,t,b,r,drape){
+          for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
+            const d=i*i+j*j;
+            if(d>r*r+rand()*2.6)continue;
+            grow(a+i,t,b+j,leaf);
+            if(d<=(r-1)**2+1&&rand()<.94)grow(a+i,t+1,b+j,leaf);
+            if(drape&&d>=(r-1)**2&&rand()<.44){
+              const len=1+floor(rand()*4);
+              for(let k=1;k<=len;k++)grow(a+i,t-k,b+j,leaf)
+            }
+          }
+        }
+        if(willow){
+          crown(x,y+h+1,z,3,true);crown(x+dx,y+h+2,z+dz,2,false)
+        }else{
+          crown(x+dx*2,y+h+2,z+dz*2,3,false);crown(x-dx*2,y+h,z-dz*2,2,false)
+        }
+      }else{
+        const pine=id===ALPINE||id===TAIGA||id===MEADOW&&rand()<.32;
+        const h=(pine?7:5)+floor(rand()*(pine?6:5));
+        const leaf=pine?(id===ALPINE||y>83?FROSTPINE:22):rand()<.56?6:15;
+        for(let i=1;i<h;i++)grow(x,y+i,z,5);
+        for(let i=pine?3:h-3;i<=h+1;i++){
+          const r=pine?i>h?0:max(1,min(3,floor((h-i+1)*.34)+((h-i)%3===0&&i!==h?1:0))):i>=h?1:2;
+          for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++){
+            if(r&&abs(a)===r&&abs(b)===r&&(pine||rand()<.68)||abs(a)+abs(b)>r*1.45&&rand()<.5)continue;
+            grow(x+a,y+i,z+b,leaf)
+          }
+        }
+      }
+    }
+    for(let c=0;c<256;c++){
+      const y=relief[c],k=c+STRIDE*(y+1),id=biomes[c];
+      if(y<SEA||cleared[c]||!cells[k-STRIDE]||cells[k])continue;
+      const x=x0+(c&15),z=z0+(c>>4);
+      const chance=bits(x,z,82)/4294967296;
+      if(id===SAVANNA&&chance<.23||id===CANYON&&y<=74&&chance<.05)cells[k]=TUSSOK;
+      if(id===MARSH&&chance<.28)cells[k]=y===SEA?REED:chance<.05?28:18;
+      if(cells[k-STRIDE]===1&&id!==MARSH&&chance<(id===MEADOW?.22:.095)){
+        const f=bits(x,z,83)%100;
+        cells[k]=f<63?18:f<74?16:f<86?23:f<96?17:28
+      }
+    }
+    return {cx,cz,cells,biomes,relief,caves}
+  }
+  return {column,chunk,sites}
+}
+
+
+// Les réservations du relief et le décor bâti emploient les mêmes ancrages.
+// Cette fonction pure voyage aussi avec le générateur du Worker.
+function horizonSites(seed,mode){
+  const stride=384,half=stride/2;
+  const hash=(x,z,salt)=>{
+    const high=n=>Math.floor(n/4294967296);
+    let a=seed^salt^Math.imul(x,0x71d67fff)^Math.imul(z,0x6c078965)^
+      Math.imul(high(x),0x44597e8d)^Math.imul(high(z),0x3c6ef35f);
+    a=Math.imul(a^(a>>>16),0x7feb352d);a=Math.imul(a^(a>>>15),0x846ca68b);
+    return (a^(a>>>16))>>>0
+  };
+  const start=mode==='lodge'||mode==='tour'||mode==='flat';
+  const dx=start?0:hash(0,0,131)%stride-half,dz=start?0:hash(0,0,137)%stride-half;
+  const toSector=(p,offset)=>Math.floor((p-offset+half)/stride);
+  const sectors=new Map();
+  let last;
+  function sector(i,j){
+    if(last&&last.i===i&&last.j===j)return last;
+    const key=i+','+j;
+    if(sectors.has(key))return last=sectors.get(key);
+    const x0=i*stride+dx,z0=j*stride+dz,origin=start&&!i&&!j;
+    const n=(salt,max)=>hash(i,j,salt)%max;
+    const site=(type,x,z,sign=1)=>{
+      x+=x0;z+=z0;
+      return {type,x,z,sign,id:type[0]+x+','+z,seed:hash(x,z,937)}
+    };
+    const village=origin?site('village',0,72):site('village',n(41,145)-72,76+n(42,40));
+    const side=n(45,2)?1:-1;
+    const mine=origin?site('mine',mode==='flat'?66:48,13):site('mine',side*(34+n(51,58)),n(52,29)-14,n(53,2)?1:-1);
+    const other=site('mine',-side*(50+n(61,62)),-86-n(62,23),n(63,2)?1:-1);
+    if(sectors.size>=16)sectors.delete(sectors.keys().next().value);
+    last={i,j,village,mine,other};
+    sectors.set(key,last);
+    return last
+  }
+  const here=(x,z)=>sector(toSector(x,dx),toSector(z,dz));
+  function fade(t){return t<=0?1:t>=1?0:1-t*t*(3-2*t)}
+  function pad(x,z){
+    const {village,mine,other}=here(x,z);
+    const distance=s=>(x-s.x)**2+(z-s.z)**2;
+    const v=distance(village),m=Math.min(distance(mine),distance(other));
+    if(v>=48*48&&m>=24*24)return 0;
+    return Math.max(fade((Math.sqrt(v)-31)/17),fade((Math.sqrt(m)-11)/13))
+  }
+  // Le talus suit les galeries au lieu de dessiner un rectangle dans l'océan.
+  function minHeight(x,z){
+    const s=here(x,z);
+    const cover=m=>{
+      const u=(x-m.x)*m.sign,v=m.z-z;
+      if(u< -43||u>78||v< -29||v>83)return 52;
+      const a=Math.max(0,-14-u,u-40),b=Math.max(0,-v,v-30);
+      const train=a*a+(v-30)**2,entry=u*u+b*b,side=(u+12)**2+(v-23)**2;
+      const galleries=fade((Math.sqrt(Math.min(train,entry,side))-12)/17);
+      const shaft=fade((Math.sqrt((u-46)**2+(v-51)**2)-17)/15);
+      return 52+Math.max(19*galleries,13*shaft)
+    };
+    return Math.max(cover(s.mine),cover(s.other))
+  }
+  function around(x,z,visit){
+    const a=toSector(x,dx),b=toSector(z,dz);
+    for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
+      const {village,mine,other}=sector(i,j);
+      visit(village);visit(mine);visit(other)
+    }
+  }
+  function near(x,z){
+    const list={};
+    const dist=s=>(s.x-x)**2+(s.z-z)**2;
+    around(x,z,s=>{if(!list[s.type]||dist(s)<dist(list[s.type]))list[s.type]=s});
+    return list
+  }
+  return {pad,minHeight,near,around}
+}
+
+// Les premiers mondes construisent les maisons et les mines en place.
+// Les mondes étendus dessinent les mêmes plans dans un volume temporaire.
+function hamletTerrain(){return {put,get,column,reliefGrid,biomeGrid,surface,SEA}}
+function mineTerrain(){return {put,column,cells,surface,SEA,caveSites,mineEntrances}}
+
+function horizonPlan(){
+  const blocks=new Map(),reliefGrid=new Uint8Array(L).fill(15);
+  // Les coordonnées d'un plan restent proches de son centre. Le décalage
+  // de 56 niveaux se fait ici, sans déplacer le terrain environnant.
+  const terrain={
+    column,reliefGrid,biomeGrid:new Uint8Array(L),caveSites:[],mineEntrances:[],
+    surface:()=>15,SEA:12,cells:{},
+    get:(x,y,z)=>blocks.get(index(x,y+STRATA,z))??(y===15?1:y<15?3:0),
+    put:(x,y,z,b)=>blocks.set(index(x,y+STRATA,z),b)
+  };
+  return {blocks,terrain}
+}
+let horizonHamletPlan;
+function horizonHousePlan(){
+  if(horizonHamletPlan)return horizonHamletPlan;
+  const {blocks,terrain}=horizonPlan();
+  const town=buildHamlet(0,0,terrain);
+  for(const [k,id] of town.fixtures)blocks.set(k+STRATA*L,id);
+  const beds=[];
+  for(let i=0;i<L;i++)if(terrain.reliefGrid[i]!==15)beds.push([i,terrain.reliefGrid[i]+STRATA]);
+  return horizonHamletPlan={blocks,town,beds}
+}
+
+function horizonMinePlan(s){
+  const {blocks,terrain}=horizonPlan();
+  const w={seed:s.seed,abyss:true,blocks:[],pack:{bins:{}}};
+  terrain.sign=s.sign;
+  hollowValleys(w,terrain.reliefGrid,terrain);
+  const p=terrain.mineEntrances[0],sign=p.sign;
+  p.y+=STRATA;
+  const caves=terrain.caveSites;
+  for(const a of caves)a.y+=STRATA;
+  const bins={};
+  for(const [k,b] of w.blocks)blocks.set(k+STRATA*L,b);
+  for(const k in w.pack.bins)bins[Number(k)+STRATA*L]=w.pack.bins[k];
+  for(const tr of w.trains)for(const car of tr.cars)car.k+=STRATA*L;
+  const rand=random(s.seed^0x6138de);
+  const X=u=>sign*(p.len+u),Z=v=>-p.line-12-v;
+  const block=(u,y,v,id)=>{
+    const k=index(X(u),y,Z(v));blocks.set(k,id);return k
+  };
+  const spot=(u,y,v,kind)=>caves.push({x:X(u),y,z:Z(v),kind});
+  const loot=(u,y,v,items)=>{bins[block(u,y,v,CHEST)]=items};
+  buildDescent(block,(u,y,v)=>spot(u,y,v,'shaft'),loot,rand);
+  buildDeepVault((u,y,v,id)=>block(u,y,v+1,id),(u,y,v)=>spot(u,y,v+1,'dungeon'),
+    (u,y,v,items)=>loot(u,y,v+1,{...items,[VAULT_EYE]:1}),rand);
+  block(-1,1,4,EXPLOSIVE);block(-1,2,4,PLATE);block(2,2,11,PLATE);
+  bins[block(3,2,11,ARROW_TRAP+sides.indexOf(-sign))]={[ARROW]:12};
+  for(const [u,y,v,a,b,c,d] of [[-1,58,0,-2,58,0,sign],[1,2,-1,1,1,-1,-N],[-p.len+5,62,-11,-p.len+5,62,-10,-sign]]){
+    block(u,y,v,detectorFacing(d));block(a,b,c,42)
+  }
+  for(let v=0;v<4;v++)block(1,2,v,REDSTONE);
+  bins[block(1,2,4,ARROW_TRAP+sides.indexOf(N))]={[ARROW]:12};
+  return {blocks,caves,p,bins,trains:w.trains}
+}
+
+// L'empreinte dans le monde peut dépasser de la zone en mémoire. Ne jamais
+// décaler un indice brut sans vérifier ses deux axes, même pour les coffres.
+function horizonStamp(plan,cx,cz){
+  for(const [k,b] of plan.blocks){
+    const x=(k&255)-B+cx,z=(k>>8&255)-B+cz;
+    if(x>=-B&&x<B&&z>=-B&&z<B)put(x,k>>16,z,b)
+  }
+}
+function horizonLoadMine(s,cx,cz,plan,ledger){
+  horizonStamp(plan,cx,cz);
+  if(inside(cx,0,cz))mineEntrances.push({...plan.p,x:cx,z:cz});
+  for(const p of plan.caves){
+    const x=p.x+cx,z=p.z+cz;
+    if(inside(x,p.y,z))caveSites.push({...p,x,z})
+  }
+  // Chaque coffre et chaque wagon naît une seule fois. La façade de la mine
+  // et la crypte peuvent devenir accessibles à des moments différents.
+  let bit=1,mask=ledger[s.id]|0;
+  const first=(k,add)=>{
+    const x=(k&255)-B+cx,z=(k>>8&255)-B+cz;
+    if(!(bit&mask)&&abs(x)<B-12&&abs(z)<B-12){
+      add(index(x,k>>16,z));mask|=bit
+    }
+    bit*=2
+  };
+  for(const k in plan.bins)first(+k,q=>{world.pack.bins[q]={...plan.bins[k]}});
+  for(const tr of plan.trains){
+    const car=tr.cars[0];
+    first(car.k,q=>{
+      const spawn={...car,k:q};
+      if(car.cargo)spawn.cargo={...car.cargo};
+      world.trains.push(newTrain([spawn]))
+    })
+  }
+  if(mask)ledger[s.id]=mask
+}
+function horizonLoadHamlet(s,cx,cz,ledger){
+  const plan=horizonHousePlan();
+  horizonStamp(plan,cx,cz);
+  for(const [c,bed] of plan.beds){
+    const x=(c&255)-B+cx,z=(c>>8)-B+cz;
+    if(inside(x,0,z))reliefGrid[column(x,z)]=bed
+  }
+  if(max(abs(cx),abs(cz))>B-31)return;
+  const offset=cx+N*cz;
+  const rekey=list=>new Map(Array.from(list,([k,v])=>[k+offset,v]));
+  const town=plan.town;
+  hamlet={cx,cz,y:16+STRATA,siteId:s.id,lost:new Set(),ownership:rekey(town.ownership),chests:rekey(town.chests),
+    homes:town.homes,jobs:town.jobs,meet:town.meet,spawn:town.spawn};
+  if(!ledger[s.id]){
+    stockVillageChests(world);
+    ledger[s.id]={day:ledger.day||0}
+  }
+}
+function horizonStructures(){
+  const {ox,oz,gen}=horizon,ledger=world.horizonSites??={};
+  const plans=horizon.minePlans??=new Map(),keep=new Set();
+  if(!Array.isArray(world.trains))world.trains=[];
+  caveSites.length=mineEntrances.length=villagers.length=0;hamlet=null;villageDoors.clear();
+  gen.sites.around(ox,oz,s=>{
+    const cx=s.x-ox,cz=s.z-oz;
+    if(s.type==='village'){
+      if(abs(cx)<B+32&&abs(cz)<B+32)horizonLoadHamlet(s,cx,cz,ledger);
+      return
+    }
+    if(abs(cx)>=B+62||cz<=-B-8||cz>=B+62)return;
+    keep.add(s.id);
+    if(!plans.has(s.id))plans.set(s.id,horizonMinePlan(s));
+    horizonLoadMine(s,cx,cz,plans.get(s.id),ledger)
+  });
+  for(const id of plans.keys())if(!keep.has(id))plans.delete(id);
+  // Conserver des lieux d'apparition dans les galeries naturelles. Les mêmes
+  // colonnes reviennent lors d'un aller-retour, même en coordonnées négatives.
+  const start=o=>Math.ceil((o-86)/7)*7-o;
+  for(let x=start(ox);x<=86;x+=7)for(let z=start(oz);z<=86;z+=7){
+    const c=column(x,z),top=min(64,reliefGrid[c]-4);
+    for(let y=2;y<=top;y++){
+      const k=c+y*L;
+      if(cells[k]||cells[k+L]||!solid(cells[k-L]))continue;
+      caveSites.push({x,y,z,kind:'gallery'});break
+    }
+  }
+}
+
+// Les repères du village sont sauvegardés par rapport à la place du moulin.
+// Les inventaires, eux, suivent les modifications ordinaires du monde.
+function horizonSaveVillage(){
+  if(!hamlet?.siteId||!villagers.length)return;
+  const {siteId,cx,cz}=hamlet,offset=cx+N*cz;
+  const ledger=world.horizonSites;
+  ledger[siteId]={
+    day:ledger.day||0,trade:{...world.trade},
+    locals:villagers.map(a=>[a.x-cx,a.z-cz,a.yaw]),
+    hp:villagers.map(a=>[a.hp,max(0,a.healAt-elapsed)]),
+    anger:villagers.map(a=>a.angry?max(0,a.until-elapsed):0),
+    rally:hamlet.rally?hamlet.rally-offset:null,
+    gates:Array.from(villageDoors.keys(),k=>k-offset),
+    lost:Array.from(hamlet.lost,k=>k-offset)
+  }
+}
+function horizonVillageDawn(){
+  const ledger=world.horizonSites??={};
+  ledger.day=(ledger.day||0)+1
+}
+function horizonResidents(){
+  if(!hamlet?.siteId)return;
+  const {siteId,cx,cz}=hamlet,offset=cx+N*cz;
+  const ledger=world.horizonSites,s=ledger[siteId]||{};
+  const newDay=(s.day||0)<(ledger.day||0);
+  world.trade=newDay?{}:readTrade(s.trade);
+  world.locals=villagePeople.map((_,i)=>{
+    const p=s.locals?.[i];
+    return Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)?[cx+p[0],cz+p[1],p[2]]:null
+  });
+  world.residentState=villagePeople.map((_,i)=>[number(s.hp?.[i]?.[0],0,residentHealth,residentHealth),number(s.hp?.[i]?.[1],0,residentRest,0)]);
+  world.anger=villagePeople.map((_,i)=>number(s.anger?.[i],0,villageAngerTime,0));
+  world.rally=Number.isSafeInteger(s.rally)?s.rally+offset:null;
+  world.openGates=Array.isArray(s.gates)?s.gates.slice(0,12).filter(Number.isSafeInteger).map(k=>k+offset):[];
+  if(Array.isArray(s.lost))for(const k of s.lost)if(Number.isSafeInteger(k))releaseVillageBlock(k+offset);
+  for(const k of hamlet.ownership.keys())if(!cells[k])releaseVillageBlock(k);
+  if(newDay)for(const [k,id] of editMap){
+    if(id!==STUBBLE&&id!==APPLE_BUDS||cells[k]!==id||burning.has(k)||movingBlocks.has(k))continue;
+    if(abs((k&255)-B-cx)>24||abs((k>>8&255)-B-cz)>24||id===STUBBLE&&!solid(cells[k-L]))continue;
+    setPermanent(k,id===STUBBLE?WHEAT:APPLE_LEAVES)
+  }
+  populateVillage()
+}
+
+
+// La grande traversée. Comme le paysage, la ligne fait partie du relief
+// de référence. Les blocs modifiés par le joueur sont réappliqués ensuite.
+function layHorizonTour(){
+  const {ox,oz}=horizon,d=world.data54;
+  const x1=ox-B,x2=ox+B-1,z1=oz-B,z2=oz+B-1;
+  const street=31;
+  if(x2<0||x1>217||z2<23||z1>39)return;
+  const block=(x,h,z,b)=>{
+    if(x>=x1&&x<=x2&&z>=z1&&z<=z2)put(x-ox,72+h,z-oz,b)
+  };
+  // Les deux gares se reconnaissent à leurs toitures. Les lanternes
+  // encadrent la ligne sans occuper la case d'accès au wagon.
+  function station(cx,roof,arrival){
+    if(x2<cx-6||x1>cx+6)return;
+    for(let i=-6;i<=6;i++){
+      const x=cx+i;
+      for(let j=-6;j<=4;j++){
+        if(!j&&x>=4&&x<=207)continue;
+        const rim=abs(i)===6||j===-6||j===4;
+        block(x,-1,street+j,rim?11:abs(j)===1?14:8)
+      }
+      for(let j=-7;j<=-1;j++){
+        const h=4+floor((3-abs(j+4))*.74);
+        const edge=abs(i)===6||j===-7||j===-1;
+        block(x,h,street+j,edge?21:roof);
+        if(j===-4)block(x,h+1,street+j,14)
+      }
+    }
+    for(let i=-5;i<=5;i++){
+      const x=cx+i;
+      for(let h=0;h<4;h++)block(x,h,25,h===0?11:h===3||i%4===0?5:10);
+      block(x,3,29,14);
+      if(i===-5||i===5){
+        for(const z of [26,29])for(let h=0;h<4;h++)block(x,h,z,h===0?11:5);
+        block(x,0,35,11);block(x,1,35,19)
+      }
+      if(i===-3||i===3)block(x,2,29,19);
+      if(i===0||abs(i)===1)block(x,0,26,8)
+    }
+    if(arrival)block(206,0,29,CHEST);
+    else block(cx-3,0,27,BENCH);
+    for(let i=-2;i<=2;i++)block(cx+i,0,24,abs(i)===1?17:28)
+  }
+  station(7,32,false);station(204,9,true);
+  for(let x=max(4,x1);x<=min(207,x2);x++){
+    const boost=x>=8&&x<=204&&x%3===2&&x!==128;
+    block(x,-1,street,boost?RED_BLOCK:11);
+    block(x,0,street,boost?BOOST_RAIL:x===128?SENSOR_RAIL:RAIL);
+    if(x<14||x>197)continue;
+    for(const s of [-1,1]){
+      block(x,-1,street+s,x%4===0?14:20);
+      if(x>=121&&x<=135)continue;
+      if(x%16===0){
+        block(x,0,street+3*s,11);block(x,1,street+3*s,14);
+        block(x,2,street+3*s,19)
+      }
+      if((x*7+s)%11===0)block(x,0,street+2*s,s<0?16:23);
+      if(abs(x-128)>27&&(x+3*s)%23===0){
+        const z=street+5*s;
+        for(let h=0;h<6;h++)block(x,h,z,5);
+        for(let h=2;h<=7;h++){
+          const r=h<4?2:h===7?0:1;
+          for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++){
+            if(abs(a)+abs(b)>r+1||!a&&!b&&h<6)continue;
+            block(x+a,h,z+b,h===7?55:22)
+          }
+        }
+      }
+    }
+  }
+  // Portique à double face sur l'ancienne frontière. Lire « 128 »
+  // dans les deux sens, y compris au retour vers le chalet.
+  if(x1<=131&&x2>=125){
+    for(const s of [-1,1]){
+      block(128,0,street+s,RED_LAMP);
+      for(let x=127;x<=129;x++){
+        for(let i=0;i<13;i++)block(x,i,street+7*s,i===0||i===4?11:i===3?19:14);
+        for(let j=3;j<=6;j++)block(x,8-j,street+j*s,11)
+      }
+      for(let j=-7;j<=7;j++){
+        block(128+s,5,street+j,38);
+        block(128+s,11,street+j,38);
+        block(128+s,12,street+j,21)
+      }
+    }
+    const sign=['01001110111','11000010101','01001110111','01001000101','11101110111'];
+    for(let row=0;row<5;row++)for(let i=-6;i<=6;i++){
+      block(128,10-row,street+i,21);
+      for(const s of [-1,1])block(128-s,10-row,street+i,sign[row][5+s*i]==='1'?19:32)
+    }
+    for(let i=-7;i<=7;i++)block(128,12,street+i,21)
+  }
+  d.places??={};
+  d.places['6,31']='Gare du chalet';
+  d.places['128,31']='Arche des 128 blocs';
+  d.places['206,29']='Coffre du terminus';
+  if(!d.tourReady&&inside(6-ox,72,street-oz)){
+    const k=index(6-ox,72,street-oz);
+    (world.trains??=[]).push(newTrain([{id:CART,k,dir:1,t:.5,fuel:0}]));
+    d.tourReady=true
+  }
+}
+
+
+// Carte des terres découvertes. Les coordonnées restent absolues même dans un train en marche.
+function showHorizonAtlas(){
+  if(!playing||!horizon)return;
+  panel('atlas','Carte des biomes',dialog==='pause'?resumePause:play,true);
+  const wrap=node('div',undefined,'atlas'),left=node('div',wrap),map=node('div',left,'atlasMap'),side=node('div',wrap,'atlasSide');
+  if(innerWidth>740)wrap.style.gridTemplateColumns='minmax(0,clamp(298px,96dvh - 151px,518px)) minmax(218px,1fr)';
+  left.style.cssText='display:grid;align-content:center;gap:10px;min-width:0';
+  side.style.cssText='grid-template-rows:auto auto 1fr auto auto;gap:7px;min-width:0';
+  map.style.overflow='hidden';map.tabIndex=0;
+  map.setAttribute('aria-label','Atlas des régions explorées. Glisse ou utilise les flèches pour naviguer, tourne la molette pour zoomer.');
+  const size=512,sheet=canvas(size),g=sheet.getContext('2d'),pins=canvas(size),p=pins.getContext('2d');
+  pins.style.cssText='position:absolute;inset:0';map.append(sheet,pins);g.imageSmoothingEnabled=false;
+  node('div',map,'atlasNorth','N');
+  const scale=node('div',map,'atlasScale'),player=node('div',map,'atlasPlayer'),point=node('div',map,'atlasPoint');
+  const bar=node('div',left);bar.style.cssText='display:grid;grid-template-columns:36px 36px 1fr auto;gap:5px';
+  const out=button('−',()=>zoom(2),'tiny',bar),into=button('+',()=>zoom(.5),'tiny',bar);
+  out.setAttribute('aria-label','Dézoomer');into.setAttribute('aria-label','Zoomer');
+  const me=button('',()=>jump(horizon.ox+avatar.x,horizon.oz+avatar.z,true),'tiny',bar);
+  me.title='Recentrer sur le joueur (Début)';me.setAttribute('aria-label','Recentrer sur le joueur');
+  const spawn=world.data54.spawn;
+  button('⚑ Départ',()=>jump(spawn.x,spawn.z),'tiny',bar);
+  const read=node('div',side,'atlasRead'),name=node('b',read),pos=node('span',read);
+  read.style.cssText='min-height:54px;flex-direction:column;text-align:center;overflow-wrap:anywhere';
+  read.setAttribute('aria-live','polite');
+  const places=node('select',side);
+  places.setAttribute('aria-label','Lieux découverts');places.style.cssText='width:100%;padding:5px;font-size:14px';
+  const bank=node('div',side),list=node('div',bank,'atlasKeys');
+  bank.style.cssText='display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:0';
+  list.style.cssText='max-height:clamp(125px,96dvh - 351px,362px);overflow:auto;align-content:start;grid-auto-rows:minmax(34px,72px)';
+  const guide=node('div',bank);
+  guide.style.cssText='color:#613f28;font-size:13px;border-top:2px solid #d5a362;padding:8px 2px 3px;line-height:1.55';
+  node('b',guide,'','Explorer la carte');
+  node('div',guide,'','Glisser ou flèches · Déplacer');
+  node('div',guide,'','Molette · Zoom');
+  node('div',guide,'','▲ · Recentrer sur le joueur');
+  const copy=button('Copier la graine · '+world.seed,async()=>{
+    const text=String(world.seed);
+    try{await navigator.clipboard.writeText(text)}
+    catch(e){
+      const t=node('input',side);t.value=text;t.select();
+      const ok=document.execCommand('copy');t.remove();
+      if(!ok){prompt('Copie cette graine avec Ctrl+C',text);return}
+    }
+    if(copy.isConnected){copy.textContent='Graine copiée';setTimeout(()=>copy.textContent='Copier la graine · '+text,1600)}
+  },'tiny',side);
+  button('Reprendre',play,'yes',side);
+
+  let x=horizon.ox+avatar.x,z=horizon.oz+avatar.z,span=128,follow=true,focus=-1,dragging,target,hover;
+  let dirty=true,previousTile='',previousTime=-Infinity,markers=[],todo=[];
+  const present=new Set(),tiles=new Map(),buttons=new Map();
+  const colors=biomes.map(b=>[1,3,5].map(i=>parseInt(b.color.slice(i,i+2),16)));
+  const valid=id=>Number.isInteger(id)&&id>=0&&id<biomes.length;
+  const known=(u,v)=>valid(world.data54.atlas[floor(u/16)+','+floor(v/16)]);
+  const coords=(u,v)=>'X '+floor(u)+' · Z '+floor(v);
+  const sx=u=>Math.round(size*(.5+(u-x)/span)),sz=v=>Math.round(size*(.5+(v-z)/span));
+  function locate(el,u,v){
+    const i=sx(u),j=sz(v);
+    el.hidden=i<0||j<0||i>size||j>size;
+    el.style.left=i*100/size+'%';el.style.top=j*100/size+'%'
+  }
+  function sample(u,v){
+    const i=u-horizon.ox,j=v-horizon.oz;
+    if(!inside(i,0,j))return horizon.gen.column(u,v);
+    const k=column(i,j);
+    const y=reliefGrid[k];
+    return {id:biomeGrid[k],y,tree:baseline[k+(y+1)*L]===5}
+  }
+  function markPlaces(){
+    markers=[{x:spawn.x,z:spawn.z,title:'Point de départ',flag:true}];
+    places.replaceChildren();node('option',places,'','Lieux découverts');
+    for(const key in world.data54.places){
+      const [a,b]=key.split(',').map(Number);
+      if(!Number.isFinite(a)||!Number.isFinite(b)||!known(a,b))continue;
+      const title=String(world.data54.places[key]);
+      markers.push({x:a,z:b,title});
+      node('option',places,'',title+' · '+coords(a,b))
+    }
+    places.firstChild.textContent=markers.length===1?'Aucun lieu découvert':'Lieux découverts · '+(markers.length-1);
+    places.disabled=markers.length===1
+  }
+  places.onchange=()=>{
+    const i=places.selectedIndex;if(!i)return;
+    const m=markers[i];jump(m.x,m.z);places.selectedIndex=0
+  };
+  function legend(){
+    guide.hidden=present.size>5||innerHeight<615;
+    list.style.gridAutoRows=present.size>5?'minmax(34px,1fr)':'minmax(34px,72px)';
+    list.style.flex=present.size>5?'1':'0 1 auto';
+    for(let id=0;id<biomes.length;id++){
+      if(!present.has(id)||buttons.has(id))continue;
+      const b=biomes[id],a=habitats[id];
+      const key=button('',()=>{
+        focus=focus===id?-1:id;
+        for(const [index,el] of buttons)el.setAttribute('aria-pressed',String(index===focus));
+        dirty=true
+      },'',list);
+      key.style.order=id;
+      node('i',key).style.background=b.color;
+      node('small',node('span',key,'',b.name),'',a.name);key.append(animalIcon(a.kind));
+      key.title='Localiser ce biome et ses animaux';key.setAttribute('aria-label',b.name);
+      key.setAttribute('aria-pressed','false');buttons.set(id,key)
+    }
+  }
+  // Les miniatures lointaines utilisent seulement le biome dominant. De près, la carte
+  // affine les colonnes connues à raison de quelques millisecondes par image.
+  function redraw(){
+    dirty=false;todo.length=0;scale.textContent=span/8;scale.title=span/8+' blocs';
+    out.disabled=span===4096;into.disabled=span===64;
+    g.fillStyle='#283643';g.fillRect(0,0,size,size);
+    const d=size*16/span,u0=floor((x-span/2)/16),v0=floor((z-span/2)/16);
+    g.fillStyle='#354551';
+    for(let j=sz(v0*16)%32;j<size;j+=32)for(let i=sx(u0*16)%32;i<size;i+=32)g.fillRect(i,j,2,2);
+    for(let v=v0;v<=v0+span/16;v++)for(let u=u0;u<=u0+span/16;u++){
+      const key=u+','+v,id=world.data54.atlas[key];
+      if(!valid(id))continue;
+      present.add(id);
+      const i=sx(u*16),j=sz(v*16);
+      g.fillStyle=biomes[id].color;g.fillRect(i,j,d,d);
+      if(focus>=0&&focus!==id){g.fillStyle='#211c28b8';g.fillRect(i,j,d,d)}
+      if(span<=512)todo.push({key,u,v,i,j,d})
+    }
+    todo.sort((a,b)=>(b.i-256)**2+(b.j-256)**2-(a.i-256)**2-(a.j-256)**2)
+  }
+  function detail({key,u,v,i,j,d}){
+    const n=span<=256?16:8,cacheKey=key+','+n;
+    let t=tiles.get(cacheKey);
+    if(!t){
+      const ids=new Uint8Array(n*n),h=new Uint8Array(n*n),trees=new Uint8Array(n*n),tile=canvas(n),c=tile.getContext('2d');
+      for(let b=0;b<n;b++)for(let a=0;a<n;a++){
+        const q=sample(u*16+a*16/n,v*16+b*16/n);
+        ids[a+b*n]=q.id;h[a+b*n]=q.y;trees[a+b*n]=q.tree?1:0;present.add(q.id)
+      }
+      t={ids,h,trees,tile,c,img:c.createImageData(n,n)};
+      if(tiles.size>=384)tiles.delete(tiles.keys().next().value);
+      tiles.set(cacheKey,t)
+    }
+    if(t.focus!==focus){
+      const {ids,h,img}=t;
+      for(let k=0;k<ids.length;k++){
+        const id=ids[k],rgb=colors[id],y=h[k];
+        const slope=(k%n<n-1?h[k+1]:y)+(k<ids.length-n?h[k+n]:y)-(k%n?h[k-1]:y)-(k>=n?h[k-n]:y);
+        const lit=y<SEA?max(.55,.95+(y-SEA)*.036):t.trees[k]?.6:1+clamp(.065*slope,-.23,.19);
+        const weight=focus===-1||focus===id?1:.27;
+        for(let q=0;q<3;q++)img.data[4*k+q]=mix(33,rgb[q]*lit,weight);
+        img.data[4*k+3]=255
+      }
+      t.focus=focus;t.c.putImageData(img,0,0)
+    }
+    g.drawImage(t.tile,i,j,d,d)
+  }
+  function inspect(){
+    const a=hover||target;
+    point.hidden=!a;
+    let u=a?a.x:horizon.ox+avatar.x,v=a?a.z:horizon.oz+avatar.z;
+    let place,distance=81;
+    for(const m of markers){
+      const d=((m.x-u)**2+(m.z-v)**2)*(size/span)**2;
+      if(d<distance){place=m;distance=d}
+    }
+    if(place){u=place.x;v=place.z}
+    if(a)locate(point,u,v);
+    const title=place?place.title:known(u,v)?biomes[sample(floor(u),floor(v)).id].name:'Zone inexplorée';
+    if(name.textContent!==title)name.textContent=title;
+    const text=coords(u,v);
+    if(pos.textContent!==text)pos.textContent=text
+  }
+  function drawPins(){
+    p.clearRect(0,0,size,size);
+    if(world.mode==='tour'){
+      const j=sz(31);
+      for(let u=4;u<=207;u++)if(known(u,31)){
+        p.fillStyle='#522d29';p.fillRect(sx(u),j-2,Math.ceil(size/span),4);
+        if(!(u%3)){p.fillStyle='#ffd38e';p.fillRect(sx(u),j-2,2,4)}
+      }
+    }
+    for(const a of markers){
+      const i=sx(a.x),j=sz(a.z);
+      if(i< -10||i>522||j< -10||j>534)continue;
+      if(a.flag){
+        p.fillStyle='#392437';p.fillRect(i-2,j-22,5,23);p.fillRect(i,j-22,16,12);
+        p.fillStyle='#ffe791';p.fillRect(i,j-20,1,20);p.fillRect(i+2,j-20,12,8)
+      }else if(/coffre/i.test(a.title)){
+        p.fillStyle='#352433';p.fillRect(i-8,j-6,17,13);
+        p.fillStyle='#fbad43';p.fillRect(i-6,j-4,13,3);p.fillRect(i-6,j+1,13,4);
+        p.fillStyle='#ffeab8';p.fillRect(i-1,j-2,3,5)
+      }else if(/mine|galerie|arche/i.test(a.title)){
+        p.fillStyle='#352433';p.fillRect(i-8,j-5,17,12);
+        p.fillStyle='#ffd38e';p.fillRect(i-6,j-3,13,10);
+        p.fillStyle='#352433';p.fillRect(i-4,j,9,7);p.fillRect(i-2,j-1,5,1)
+      }else{
+        p.fillStyle='#382033';p.fillRect(i-7,j-6,15,13);
+        p.fillStyle='#ffcb84';p.fillRect(i-5,j-4,11,9);
+        p.fillStyle='#61312e';p.fillRect(i-1,j+1,3,5);
+        p.fillStyle='#bc4120';p.fillRect(i-8,j-5,17,4);p.fillRect(i-5,j-8,11,4)
+      }
+    }
+    if(focus>=0)for(const a of fauna.animals){
+      const u=a.x+horizon.ox,v=a.z+horizon.oz;
+      if(a.dead||!known(u,v)||biomeAt(a.x,a.z)!==focus)continue;
+      const i=sx(u),j=sz(v);
+      p.fillStyle='#372134';p.fillRect(i-3,j-3,7,7);
+      p.fillStyle='#fff5a8';p.fillRect(i-2,j-2,5,5)
+    }
+  }
+  function jump(u,v,track=false){
+    follow=track;x=u;z=v;hover=null;target=track?null:{x,z};dirty=true;
+    map.focus({preventScroll:true})
+  }
+  function zoom(by,u=x,v=z){
+    const next=clamp(span*by,64,4096);if(next===span)return;
+    if(u!==x||v!==z)follow=false;
+    x=u+(x-u)*next/span;z=v+(z-v)*next/span;span=next;dirty=true
+  }
+  function fromEvent(e){
+    const r=sheet.getBoundingClientRect();
+    return {x:x+((e.clientX-r.left)/r.width-.5)*span,z:z+((e.clientY-r.top)/r.height-.5)*span}
+  }
+  map.onwheel=e=>{
+    e.preventDefault();const a=fromEvent(e);zoom(e.deltaY<0?.5:2,a.x,a.z);hover=a
+  };
+  map.onpointerdown=e=>{
+    if(e.button!==0)return;
+    map.setPointerCapture(e.pointerId);dragging=fromEvent(e);map.style.cursor='grabbing'
+  };
+  map.onpointermove=e=>{
+    const a=fromEvent(e);
+    if(!dragging){hover=a;return}
+    x+=dragging.x-a.x;z+=dragging.z-a.z;follow=false;
+    dragging.moved=true;target=hover=null;dirty=true
+  };
+  map.onpointerup=e=>{
+    if(dragging&&!dragging.moved)target=fromEvent(e);
+    dragging=null;map.style.cursor=''
+  };
+  map.onlostpointercapture=()=>{dragging=null;map.style.cursor=''};
+  map.onpointerleave=()=>hover=null;
+  wrap.onkeydown=e=>{
+    if(e.target===places)return;
+    const step=span/(e.shiftKey?4:16);
+    if(e.key==='Home')me.click();
+    else if(e.key==='+'||e.key==='=')zoom(.5);
+    else if(e.key==='-')zoom(2);
+    else if(e.key==='ArrowLeft')jump(x-step,z);
+    else if(e.key==='ArrowRight')jump(x+step,z);
+    else if(e.key==='ArrowUp')jump(x,z-step);
+    else if(e.key==='ArrowDown')jump(x,z+step);
+    else return;
+    e.preventDefault()
+  };
+  function update(now){
+    if(!map.isConnected||dialog!=='atlas'||!horizon)return;
+    const u=horizon.ox+avatar.x,v=horizon.oz+avatar.z;
+    if(follow&&(abs(u-x)+abs(v-z))>max(1,span/40)){x=u;z=v;dirty=true}
+    const key=floor(u/16)+','+floor(v/16);
+    if(key!==previousTile){markPlaces();previousTile=key;dirty=true}
+    const changed=dirty;
+    if(dirty)redraw();
+    const end=performance.now()+4;
+    while(todo.length&&performance.now()<end)detail(todo.pop());
+    if(buttons.size!==present.size)legend();
+    if(changed||now-previousTime>=75){
+      previousTime=now;locate(player,u,v);player.style.setProperty('--bearing',avatar.yaw+'rad');
+      const s='▲ '+coords(u,v);if(me.textContent!==s)me.textContent=s;
+      drawPins();inspect()
+    }
+    requestAnimationFrame(update)
+  }
+  for(const key in world.data54.atlas){
+    const id=world.data54.atlas[key];if(valid(id))present.add(id)
+  }
+  map.focus({preventScroll:true});update(performance.now())
+}
+
+
+/* Horizons · les données d'un monde classique restent dans cimes.local.v1.
+   Une même transaction contient le joueur et les deux côtés d'un transfert. */
+const db54=(()=>{
+  const worlds='mondes',chunks='regions',imports='imports',pending=new Map();
+  let connection=null,ready=false,storageError=null,opening;
+  const fail=()=>{throw Error('Sauvegarde Horizons invalide ou incomplète.')};
+  const object=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+  const id=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  const keyOf=w=>typeof w==='string'?w:w.uid;
+  const range=uid=>IDBKeyRange.bound([uid],[uid,[]]);
+  function point(key){
+    const a=Array.isArray(key)?key:key.split(',').map(Number);
+    if(a.length!==2||!a.every(Number.isSafeInteger))fail();
+    return a
+  }
+  // Les références du tampon sont immuables, y compris si le joueur continue à construire.
+  function checkWorld(m){
+    if(!object(m)||m.infinite!==true||m.generator!==1||!['natural','flat','lodge','tour'].includes(m.mode)||
+       !Number.isInteger(m.seed)||m.seed< -2147483648||m.seed>2147483647||
+       typeof m.name!=='string'||!m.name.trim()||m.name.length>256||!object(m.data54)||!object(m.pack))fail();
+    return m
+  }
+  function position(v){
+    if(!object(v)||!Number.isSafeInteger(Math.floor(v.x))||!Number.isSafeInteger(Math.floor(v.z))||
+       ![v.x,v.y,v.z].every(Number.isFinite))fail()
+  }
+  function checkHeader(m){
+    const data=checkWorld(m).data54;
+    for(const v of [data.spawn,data.pose])if(v!=null)position(v);
+    for(const v of [data.atlas,data.places,m.horizonSites])if(v!=null&&!object(v))fail();
+    for(const bar of [m.bar,m.pack.bar])if(bar!=null&&!Array.isArray(bar))fail();
+    return m
+  }
+  function checkChunk(v){
+    if(!object(v))fail();
+    for(const field of ['blocks','bins','privateBins','kilnBins','ovens','streams','fires','signal','pulse']){
+      const entries=v[field];if(entries===undefined)continue;
+      if(!Array.isArray(entries)||entries.length>34816)fail();
+      for(const b of entries){
+        if(!Array.isArray(b)||b.length!==2||!Number.isInteger(b[0])||b[0]<0||b[0]>=34816)fail();
+        const a=b[1];
+        if(field==='blocks'||field==='streams'||field==='pulse'){
+          if(!Number.isInteger(a)||a<0||a>(field==='blocks'?65535:31))fail()
+        }else if(field==='fires'||field==='signal'){
+          if(!Array.isArray(a)||a.length<(field==='fires'?1:5))fail()
+        }else if(!object(a))fail()
+      }
+    }
+    for(const field of ['animals','drops','trains'])if(v[field]!=null&&!Array.isArray(v[field]))fail();
+    for(const a of v.animals||[])position(a);
+    for(const d of v.drops||[])position(d);
+    for(const t of v.trains||[]){
+      if(!Array.isArray(t?.cars)||!t.cars.length)fail();
+      for(const car of t.cars)position(car)
+    }
+    return v
+  }
+  function run(stores,mode,start){
+    return new Promise((resolve,reject)=>{
+      if(!connection)throw storageError||Error('Stockage local indisponible.');
+      const tx=connection.transaction(stores,mode);
+      let fault;
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(fault||tx.error||Error('Écriture interrompue.'));
+      const cancel=e=>{fault=e;tx.abort()};
+      try{start(name=>tx.objectStore(name),cancel)}catch(e){cancel(e)}
+    })
+  }
+  async function connect(){
+    const catalog=[];
+    try{
+      connection=await new Promise((resolve,reject)=>{
+        const q=indexedDB.open('cimes.horizons.v2',1);
+        let blocked=false;
+        q.onupgradeneeded=()=>{
+          for(const store of [worlds,chunks,imports])q.result.createObjectStore(store)
+        };
+        q.onblocked=()=>{blocked=true;reject(Error('Ferme les autres onglets de Cimes.'))};
+        q.onerror=()=>reject(q.error);
+        q.onsuccess=()=>blocked?q.result.close():resolve(q.result)
+      });
+      connection.onversionchange=()=>{connection.close();ready=false};
+      connection.onclose=()=>{ready=false};
+      await run([worlds],'readonly',get=>{
+        get(worlds).getAll().onsuccess=e=>catalog.push(...e.target.result)
+      });
+      // Un import interrompu reste invisible. Ne pas toucher à celui d'un autre onglet en cours.
+      await run([imports,chunks],'readwrite',get=>{
+        const stage=get(imports);
+        stage.put(0,'probe');stage.delete('probe');
+        stage.openCursor().onsuccess=e=>{
+          const c=e.target.result;if(!c)return;
+          if(c.value<Date.now()-86400000){get(chunks).delete(range(c.key));c.delete()}
+          c.continue()
+        }
+      });
+      ready=true
+    }catch(e){storageError=e;ready=false}
+    return catalog
+  }
+  async function read(w,keys){
+    const uid=keyOf(w),staged=pending.get(uid)?.changes,found=new Map(),missing=[];
+    for(const key of keys){
+      const xy=point(key),name=xy.join(',');
+      if(staged?.has(name)){
+        const v=staged.get(name);
+        if(v!==null)found.set(name,structuredClone(v))
+      }else missing.push(xy)
+    }
+    if(connection&&missing.length)await run([chunks],'readonly',get=>{
+      const store=get(chunks);
+      for(const [x,z] of missing)store.get([uid,x,z]).onsuccess=e=>{
+        const v=e.target.result;
+        if(v!==undefined)found.set(x+','+z,v)
+      }
+    });
+    return found
+  }
+  async function save(w,changes=new Map()){
+    const uid=keyOf(w),previous=pending.get(uid);
+    const batch={changes:new Map(previous?.changes),error:previous?.error};
+    pending.set(uid,batch);
+    try{
+      if(!uid)fail();
+      for(const [key,v] of changes)batch.changes.set(point(key).join(','),v===null?null:structuredClone(v));
+      batch.meta=structuredClone(checkWorld(horizonMetadata(w)));
+      batch.meta.uid=uid;
+      await run([worlds,chunks],'readwrite',get=>{
+        get(worlds).put(batch.meta,uid);
+        const store=get(chunks);
+        for(const [key,v] of batch.changes){
+          const address=[uid,...point(key)];
+          if(v===null)store.delete(address);else store.put(v,address)
+        }
+      });
+      // Une sauvegarde plus récente peut avoir repris ces modifications et ajouté les siennes.
+      if(pending.get(uid)===batch)pending.delete(uid);
+      return true
+    }catch(e){batch.error=e;return false}
+  }
+  async function remove(w){
+    const uid=keyOf(w);
+    try{
+      if(connection)await run([worlds,chunks,imports],'readwrite',get=>{
+        get(worlds).delete(uid);get(chunks).delete(range(uid));get(imports).delete(uid)
+      });
+      pending.delete(uid);return true
+    }catch(e){storageError=e;return false}
+  }
+  // Le fichier reste du JSON lisible. Chaque ligne de données décrit un seul chunk.
+  async function file(w){
+    const uid=keyOf(w),batch=pending.get(uid),extra=new Map(batch?.changes);
+    let meta=batch?.meta,lines='',count=0;
+    const parts=[];
+    function emit(x,z,v){
+      if(v===null)return;
+      lines+=(count++?',':'')+JSON.stringify([x,z,v])+'\n';
+      if(lines.length>=524288){parts.push(new Blob([lines]));lines=''}
+    }
+    if(connection)await run([worlds,chunks],'readonly',(get,cancel)=>{
+      if(!meta)get(worlds).get(uid).onsuccess=e=>{meta=e.target.result};
+      get(chunks).openCursor(range(uid)).onsuccess=e=>{
+        const c=e.target.result;if(!c)return;
+        try{
+          const [,x,z]=c.key,key=x+','+z;
+          emit(x,z,extra.has(key)?extra.get(key):c.value);extra.delete(key);c.continue()
+        }catch(error){cancel(error)}
+      }
+    });
+    for(const [key,v] of extra)emit(...point(key),v);
+    const head=JSON.stringify(checkWorld(meta||horizonMetadata(w)));
+    return new Blob(['{"cimes":2,"world":',head,',"chunks":[\n',...parts,lines,'],"count":'+count+'}\n'],{type:'application/json'})
+  }
+  async function exportWorld(w){
+    const url=URL.createObjectURL(await file(w)),a=document.createElement('a');
+    a.href=url;a.download='Cimes - '+w.name.replace(/[^\p{L}\p{N} _-]/gu,'_')+'.json';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),2000)
+  }
+  async function isV2(blob){
+    return /^\s*\{\s*"cimes"\s*:\s*2\s*,/.test(await blob.slice(0,512).text())
+  }
+  // Lecture incrémentale : le décodeur conserve les caractères à cheval sur deux lots.
+  async function* records(blob){
+    const decode=new TextDecoder('utf-8',{fatal:true}),size=524288;
+    let tail='';
+    for(let i=0;i<blob.size;i+=size){
+      const bytes=await blob.slice(i,i+size).arrayBuffer();
+      const rows=(tail+decode.decode(bytes,{stream:i+size<blob.size})).split('\n');
+      tail=rows.pop();
+      if(tail.length>32*1024*1024)fail();
+      for(const row of rows)if(row.trim())yield row.trim()
+    }
+    if(tail.trim())yield tail.trim()
+  }
+  function parse(text){
+    return JSON.parse(text,(key,value)=>{
+      if(key==='__proto__'||key==='constructor'||key==='prototype'||typeof value==='number'&&!Number.isFinite(value))fail();
+      return value
+    })
+  }
+  async function importWorld(blob){
+    const uid=id();
+    let meta,count=0,finished=false,batch=[],bytes=0;
+    async function flush(){
+      await run([imports,chunks],'readwrite',get=>{
+        get(imports).put(Date.now(),uid);
+        const store=get(chunks);
+        for(const [x,z,v] of batch)store.add(v,[uid,x,z])
+      });
+      batch=[];bytes=0
+    }
+    try{
+      for await(const row of records(blob)){
+        if(finished)fail();
+        if(!meta){
+          if(!row.endsWith(',"chunks":['))fail();
+          const header=parse(row+']}');
+          if(header.cimes!==2)fail();
+          meta=checkHeader(header.world);meta.uid=uid;
+          continue
+        }
+        if(row.startsWith(']')){
+          if(parse('{"chunks":['+row).count!==count)fail();
+          finished=true;continue
+        }
+        if(count&&!row.startsWith(','))fail();
+        const a=parse(count?row.slice(1):row);
+        if(!Array.isArray(a)||a.length!==3)fail();
+        point([a[0],a[1]]);checkChunk(a[2]);
+        batch.push(a);bytes+=row.length;count++;
+        if(batch.length>=64||bytes>=1048576)await flush()
+      }
+      if(!finished)fail();
+      if(batch.length)await flush();
+      await run([worlds,imports],'readwrite',get=>{
+        get(worlds).add(meta,uid);get(imports).delete(uid)
+      });
+      return meta
+    }catch(e){await remove(uid);throw e}
+  }
+  return {
+    id,open:()=>opening??=connect(),get ok(){return ready},read,save,remove,file,exportWorld,isV2,importWorld,
+    pending:w=>pending.has(keyOf(w)),blocked:w=>!!pending.get(keyOf(w))?.error,
+    error:w=>pending.get(keyOf(w))?.error||storageError
+  }
+})();
+
+
+/* Cimes · Horizons infinis. Les indices historiques servent dans une fenêtre
+   locale. Seules les coordonnées mondiales signées sortent de cette fenêtre. */
+const HORIZON_HEIGHT=BASE_HEIGHT+STRATA;
+let horizon=null,loading54=false;
+const region54=(cx,cz)=>cx+','+cz;
+const chunkOf54=(x,z)=>region54(floor(x/16),floor(z/16));
+const local54=k=>(k&15)+16*((k>>8)&15)+256*(k>>16);
+const active54=(x,z,r=3)=>max(abs(floor(x/16)-floor(avatar.x/16)),abs(floor(z/16)-floor(avatar.z/16)))<=r;
+const awake54=k=>active54((k&255)-B,(k>>8&255)-B);
+const fields54=['bins','privateBins','kilnBins','ovens'];
+function rememberSelection(){
+ try{if(world?.infinite)localStorage.setItem('cimes.last54',world.uid);else localStorage.removeItem('cimes.last54')}catch{}
+}
+function horizonMetadata(w){
+ const {blocks,animals,streams,fires,groundLoot,trains,circuit,pulses,pose,pack,locals,residentState,openGates,anger,rally,trade,...meta}=w;
+ const {bins,privateBins,kilnBins,ovens,...personal}=pack;
+ return {...meta,pack:personal}
+}
+function reviveHorizon(meta){
+ const w=Object.assign(fresh(meta.name,meta.seed),meta);
+ w.pack={...newPack(),...meta.pack,bins:{},privateBins:{},kilnBins:{},ovens:{}};
+ w.pack.items=readItems(w.pack.items);w.blocks=[];w.trains=[];
+ const data=w.data54;
+ data.atlas??={};data.places??={};
+ for(const p of [data.spawn,data.pose])if(p&&(!Number.isFinite(p.x)||!Number.isFinite(p.z)||!Number.isFinite(p.y)||!Number.isSafeInteger(floor(p.x))||!Number.isSafeInteger(floor(p.z))))throw Error('Position invalide');
+ return w
+}
+function naturalSpawn54(gen,mode){
+ if(mode==='tour')return {x:6.5,z:33.5,y:72,yaw:0,pitch:-.57};
+ if(mode==='lodge')return {x:7.5,z:25.5,y:72,yaw:-.31,pitch:-.055};
+ if(mode==='flat')return {x:.5,z:.5,y:72,yaw:0,pitch:-.13};
+ for(let r=0;r<=2048;r+=4)for(let i=0;i<max(1,r*2);i++){
+   const angle=i*PI/max(1,r),x=Math.round(cos(angle)*r),z=Math.round(sin(angle)*r);
+   const p=gen.column(x,z);if(p.y<=69||p.y>125||p.id>7)continue;
+   const {village:v,mine:m}=gen.sites.near(x,z);
+   if(v&&hypot(v.x-x,v.z-z)<34||m&&hypot(m.x-x,m.z-z)<14)continue;
+   if([[2,0],[0,2],[-2,0],[0,-2]].every(([u,v])=>abs(gen.column(x+u,z+v).y-p.y)<=1))
+    return {x:x+.5,z:z+.5,y:p.y+1,yaw:0,pitch:-.15}
+ }
+ throw Error('Aucun terrain praticable près du départ.')
+}
+async function newHorizon(name,mode,seed,survival){
+ await horizonsReady;
+ if(!db54.ok)return toast('Autorise le stockage de ce fichier dans ton navigateur pour créer ce monde.',5000);
+ const w=Object.assign(fresh(name,seed),{infinite:true,mode,generator:1,uid:db54.id(),survival,plain:mode==='flat',horizonSites:{},data54:{places:{},atlas:{}},trains:[]});
+ if(mode==='tour'){
+   w.bar=[RAIL,CART,ENGINE,COAL,CARGO,CHEST,TURNOUT,LEVER,19];
+   w.pack.bar=[TORCH,RAIL,CART,COAL,5,CHEST,IRON_INGOT,0,0];
+   Object.assign(w.pack.items,{[TORCH]:12,[RAIL]:32,[CART]:1,[COAL]:8,[CHEST]:1,[IRON_INGOT]:3})
+ }
+ await enterHorizon(w,true)
+}
+function release54(ch){
+ for(const m of [ch?.main,ch?.hot,ch?.wet])if(m){gl.deleteBuffer(m.vbo);gl.deleteVertexArray(m.vao)}
+}
+function closeHorizon(){
+ if(!horizon)return;
+ horizon.closed=true;horizon.worker?.terminate();release54({main:horizon.far});
+ horizon=null;for(const c of chunks)release54(c);chunks.length=0
+}
+function farTerrain54(gen,ox,oz){
+ const side=64,out=new Uint8Array(side*side*2);
+ for(let i=0;i<side*side;i++){
+   const x=(i%side-32)*8,z=(Math.floor(i/side)-32)*8;
+   if(Math.max(Math.abs(x),Math.abs(z))<120)continue;
+   const a=gen.column(x+ox,z+oz);out[i*2]=a.y;out[i*2+1]=a.id
+ }
+ return out
+}
+function generationWorker54(){
+ let gen;
+ self.onmessage=e=>{
+   const {seed,mode,keys,ox,oz}=e.data;
+   gen??=horizonGenerator(seed,mode);
+   const tiles=keys.map(([x,z])=>gen.chunk(x,z)),far=farTerrain54(gen,ox,oz);
+   postMessage({tiles,far},[far.buffer,...tiles.flatMap(t=>[t.cells.buffer,t.biomes.buffer,t.relief.buffer])])
+ }
+}
+function horizonWorker(){
+ try{
+   const url=URL.createObjectURL(new Blob([horizonSites.toString(),'\n',horizonGenerator.toString(),'\n',farTerrain54.toString(),'\n(',generationWorker54.toString(),')()'],{type:'text/javascript'}));
+   try{return new Worker(url)}finally{URL.revokeObjectURL(url)}
+ }catch{return null}
+}
+async function generate54(h,keys,ox,oz){
+ if(h.worker){
+   try{return await new Promise((ok,fail)=>{
+     h.worker.onmessage=e=>ok(e.data);
+     h.worker.onerror=e=>{e.preventDefault();fail(Error('Worker indisponible'))};
+     h.worker.postMessage({seed:h.w.seed,mode:h.w.mode,keys,ox,oz})
+   })}catch{h.worker.terminate();h.worker=null}
+ }
+ const tiles=[];
+ for(const [x,z] of keys){
+   if(h.closed)throw Error('Session terminée');
+   tiles.push(h.gen.chunk(x,z));
+   if(tiles.length%6===0)await new Promise(r=>setTimeout(r,0))
+ }
+ return {tiles,far:farTerrain54(h.gen,ox,oz)}
+}
+// Les anciennes zones restent jouables pendant que les nouvelles sont préparées.
+async function prepare54(h,ox,oz,force=false){
+ const newKeys=[],grid=[];
+ for(let z=oz/16-8;z<oz/16+8;z++)for(let x=ox/16-8;x<ox/16+8;x++){
+   const key=region54(x,z);grid.push(key);
+   if(force||!h.tiles.has(key))newKeys.push([x,z])
+ }
+ const [raw,regions]=await Promise.all([generate54(h,newKeys,ox,oz),db54.read(h.w,newKeys)]);
+ // Préparer le volume de collision hors du repère utilisé par la partie.
+ const incoming=new Map(raw.tiles.map(t=>[region54(t.cx,t.cz),t]));
+ const volume=h.spare||new Uint16Array(cells.length),tops=new Int16Array(L);
+ h.spare=null;
+ let until=performance.now()+3;
+ for(let j=0;j<256;j++){
+   const t=incoming.get(grid[j])||h.tiles.get(grid[j]),off=(j&15)*16+(j>>4)*16*N;
+   for(let i=0;i<256;i++){
+     let y=135;while(y>0&&(!t.cells[i+y*256]||plant(t.cells[i+y*256])))y--;
+     tops[off+(i&15)+(i>>4)*N]=y
+   }
+   for(let y=0,d=off;y<HORIZON_HEIGHT;y++,d+=L)
+     for(let i=0,k=y*256;i<16;i++,k+=16){
+       const u=d+i*N;for(let v=0;v<16;v++)volume[u+v]=t.cells[k+v]
+     }
+   if((j&15)===15&&performance.now()>until){
+     if(h.closed)throw Error('Changement de monde');
+     await new Promise(r=>setTimeout(r,0));until=performance.now()+3
+   }
+ }
+ return {ox,oz,grid,raw,regions,volume,tops}
+}
+function reveal54(){
+ const h=horizon,d=world.data54;
+ const cx=floor(avatar.x/16),cz=floor(avatar.z/16);
+ if(h.ax===cx&&h.az===cz)return;
+ h.ax=cx;h.az=cz;redDirty=true;
+ for(let z=cz-4;z<=cz+4;z++)for(let x=cx-4;x<=cx+4;x++){
+   const key=region54(h.ox/16+x,h.oz/16+z),t=h.tiles.get(key);
+   if(!t||key in d.atlas)continue;
+   const count=Array(11).fill(0);
+   for(const id of t.biomes)count[id]++;
+   d.atlas[key]=count.indexOf(max(...count))
+ }
+ for(const p of mineEntrances)if(active54(p.x,p.z))d.places[region54(h.ox+p.x,h.oz+p.z)]='Mine';
+ if(hamlet&&active54(hamlet.cx,hamlet.cz))d.places[region54(h.ox+hamlet.cx,h.oz+hamlet.cz)]='Hameau du Moulin'
+}
+function room54(h,k){return h.grid[((k&255)>>4)+16*((k>>12)&15)]}
+function capture54(){
+ const h=horizon,d=world.data54;
+ horizonSaveVillage();
+ const {x,y,z,yaw,pitch,fly}=avatar;
+ d.pose=d.respawn?{...d.spawn}:{x:x+h.ox,y,z:z+h.oz,yaw,pitch,fly};world.clock=clockHour;world.health=hunt.health;world.selected=selected;
+ (world.survival?world.pack:world).bar=[...hotbar];
+ const map=new Map();
+ function area(key){
+   if(!map.has(key))map.set(key,{});
+   return map.get(key)
+ }
+ function add(key,field,entry){if(key)(area(key)[field]??=[]).push(entry)}
+ const block=(k,field,value)=>add(room54(h,k),field,[local54(k),value]);
+ for(const [k,b] of editMap)block(k,'blocks',b);
+ for(const k of streams)block(k,'streams',flow[k]+(cells[k]===LAVA?16:0));
+ for(const [k,a] of burning)block(k,'fires',[a,grassDistance.get(k)||0]);
+ for(const field of fields54)for(const [k,v] of Object.entries(world.pack[field]))block(+k,field,v);
+ for(const k of redNodes){
+   const b=circuitType(cells[k]),delay=redDelays.get(k);
+   const flags=(redOutputs.has(k)?1:0)|(turnedRails.has(k)?2:0)|(redDriven.has(k)?4:0)|(doorPending.has(k)?8:0);
+   const ticks=until=>max(0,(until||0)-elapsed);
+   const power=redPower.get(k)||0,button=ticks(redButtons.get(k)),det=ticks(detectors.get(k)),plate=ticks(plateUntil.get(k));
+   if(flags||power||button||det||plate||delay||b===RED_TORCH)
+    block(k,'signal',[flags,power,button,det,plate,delay?[delay.on,ticks(delay.at)]:null])
+ }
+ for(const [k,m] of pistonMotions)if(m.opening&&!m.wired)block(k,'pulse',1);
+ for(const t of snapshotTrains()){
+   const key=room54(h,t.cars[0].k);
+   for(const c of t.cars){
+     c.x=(c.k&255)-B+h.ox;c.z=(c.k>>8&255)-B+h.oz;c.y=c.k>>16;delete c.k
+   }
+   add(key,'trains',t)
+ }
+ for(const [key,ts] of h.parked)for(const t of ts)add(key,'trains',t);
+ const addObject=(obj,field)=>{
+   const x=obj.x+h.ox,z=obj.z+h.oz;
+   add(chunkOf54(x,z),field,{...obj,x,z})
+ };
+ for(const p of groundLoot)addObject(p,'drops');
+ for(const key of h.populated)area(key).visited=true;
+ for(const a of fauna.animals){
+   const {species,origin,to,...v}=a;
+   addObject({...v,origin:{x:origin.x+h.ox,z:origin.z+h.oz,y:origin.y}},'animals')
+ }
+ const changes=new Map();
+ for(const key of h.grid){
+   const value=map.get(key),old=h.records.get(key);
+   if(!value&&!old)continue;
+   const sig=value?JSON.stringify(value):'';
+   if(h.signatures.get(key)!==sig){
+     if(value){h.records.set(key,value);h.signatures.set(key,sig)}
+     else{h.records.delete(key);h.signatures.delete(key)}
+     changes.set(key,value||null)
+   }
+ }
+ return changes
+}
+function saveHorizon(){
+ const h=horizon;if(!h?.ready)return Promise.resolve(false);
+ rememberPreferences54();
+ const changes=capture54();
+ changed=false;
+ return db54.save(world,changes).then(ok=>{
+   if(h===horizon){
+     if(!ok&&!saveError)toast('Écriture refusée. Exporte ton monde avant de fermer le jeu.',6000);
+     saveError=!ok
+   }
+   return ok
+ })
+}
+
+function populateHorizonFauna(animals,footing){
+ const h=horizon;
+ for(let j=0;j<256;j++){
+   const key=h.grid[j],rec=h.records.get(key);
+   const cx=(j%16-8),cz=(floor(j/16)-8);
+   for(const a of rec?.animals||[]){
+     if(!Object.hasOwn(animalHearts,a.kind)||!a.origin)continue;
+     const origin={...a.origin,x:a.origin.x-h.ox,z:a.origin.z-h.oz};
+     animals.push({...a,species:habitats[a.home]||undefined,x:a.x-h.ox,z:a.z-h.oz,
+       saved:{origin,life:a.life,panic:a.panic,hurt:a.hurt,returnIn:a.returnIn}})
+   }
+   if(rec?.visited){h.populated.add(key);continue}
+   if(abs(cx)>5||abs(cz)>5)continue;
+   h.populated.add(key);
+   const roll=random(world.seed^Math.imul(cx+h.ox/16,374761393)^Math.imul(cz+h.oz/16,668265263));
+   if(roll()>.47)continue;
+   const herd=1+floor(roll()*3),rx=5+floor(roll()*6),rz=5+floor(roll()*6);
+   for(let n=0,id=0;n<16&&id<herd;n++){
+     const x=cx*16+rx+floor(roll()*9)-4,z=cz*16+rz+floor(roll()*9)-4;
+     if(world.mode==='tour'&&abs(z+h.oz-31)<4)continue;
+     const home=biomeAt(x,z),sp=habitats[home]||undefined;
+     const y=footing({home,species:sp},x,z);
+     if(!y||isRail(get(x,y,z))||animals.some(a=>abs(a.x-x)<1.6&&abs(a.z-z)<1.6))continue;
+     const kind=sp?.kind||(roll()<.35?'rabbit':'sheep');
+     animals.push({id:key+':'+id++,kind,home,species:sp,x:x+.5,y,z:z+.5,yaw:roll()*PI*2,dead:false,fire:0,rabbit:kind==='rabbit',white:roll()<.5,
+       phase:roll()*PI*2,rest:roll()*4,steps:0,walking:0,jump:0,grazing:0,head:0})
+   }
+ }
+}
+function restore54(){
+ const h=horizon;h.parked=new Map();h.populated=new Set();
+ const encoded=[],fires=[],wires=[],pulses=[];
+ for(let j=0;j<256;j++){
+   const key=h.grid[j],r=h.records.get(key);if(!r)continue;
+   const sx=(j%16-8)*16,sz=(floor(j/16)-8)*16;
+   const at=n=>index(sx+(n&15),floor(n/256),sz+((n>>4)&15));
+   for(const [n,b] of r.blocks||[]){
+     const k=at(n);put((k&255)-B,k>>16,(k>>8&255)-B,b);editMap.set(k,b)
+   }
+   for(const field of fields54)for(const [n,v] of r[field]||[])world.pack[field][at(n)]=v;
+   for(const [n,v] of r.streams||[])encoded.push(at(n)*32+v);
+   for(const [n,v] of r.fires||[])fires.push([at(n),...v]);
+   for(const [n,v] of r.signal||[])wires.push([at(n),v]);
+   for(const [n] of r.pulse||[])pulses.push(at(n));
+   for(const obj of r.drops||[])groundLoot.push({...obj,x:obj.x-h.ox,z:obj.z-h.oz});
+   for(const t of r.trains||[]){
+     if(!t?.cars?.length)continue;
+     if(t.cars.some(c=>!inside(c.x-h.ox,c.y,c.z-h.oz))){
+       if(!h.parked.has(key))h.parked.set(key,[]);
+       h.parked.get(key).push(t);continue
+     }
+     world.trains.push({...t,cars:t.cars.map(c=>({...c,k:index(c.x-h.ox,c.y,c.z-h.oz)}))})
+   }
+ }
+ resetFluids(encoded,fires);
+ for(const [k,[flags,power,button,det,plate,event]] of wires){
+   if(!redNodes.has(k))continue;
+   if(flags&1)redOutputs.add(k);else redOutputs.delete(k);
+   if(flags&2)turnedRails.add(k);
+   if(flags&4)redDriven.add(k);
+   if(flags&8)doorPending.add(k);
+   if(power)redPower.set(k,power);
+   if(button)redButtons.set(k,elapsed+button);
+   if(det)detectors.set(k,elapsed+det);
+   if(plate)plateUntil.set(k,elapsed+plate);
+   if(event)redDelays.set(k,{on:event[0],at:elapsed+event[1]})
+ }
+ for(const k of pulses){
+   const b=cells[k],head=pistonPartner(k);
+   if(b<PISTON_OPEN||b>=PISTON_HEAD||head<0)continue;
+   pistonMotions.set(k,{base:b,x:(k&255)-B,y:k>>16,z:(k>>8&255)-B,dir:pistonDir(b),sticky:pistonItem(b)===STICKY,start:elapsed-pistonStroke,opening:true,hidden:new Set([head]),load:[]});
+   movingBlocks.add(head)
+ }
+ const rails=[];
+ for(const t of world.trains)for(const c of t.cars)rails.push([c.k,cells[c.k]]);
+ for(const t of validTrains(world.trains,rails)){
+   trains.push(t);
+   for(const c of t.cars)if(c.aboard)riding=c
+ }
+ world.trains=[];
+ horizonResidents();
+ fauna=makeFauna(get,surface,random(world.seed),true,world.seed);
+}
+function horizonBase(){
+ const h=horizon;
+ H=HORIZON_HEIGHT;SEA=68;
+ h.lamps=new Set();lavaCells.clear();
+ resetCircuit();editMap.clear();torchCells.clear();steam.clear();
+ groundLoot.length=trains.length=0;occupiedSensors.clear();riding=pushedTrain=null;
+ doorMotions.clear();doorPending.clear();pistonMotions.clear();movingBlocks.clear();
+ wallHeights.fill(0);world.trains=[];for(const f of fields54)world.pack[f]={};
+ for(let j=0;j<256;j++){
+   const t=h.tiles.get(h.grid[j]),off=(j&15)*16+(j>>4)*16*N;
+   for(let i=0;i<256;i++){
+     const c=off+(i&15)+(i>>4)*N;
+     biomeGrid[c]=t.biomes[i];reliefGrid[c]=t.relief[i];
+   }
+ }
+ smoke=null;
+ if((world.mode==='lodge'||world.mode==='tour')&&abs(h.ox)<160&&abs(h.oz)<160){
+   const built=buildLodge((x,y,z,b)=>put(x-h.ox,y+71,z-h.oz,b));
+   smoke=[built.smoke[0]-h.ox,built.smoke[1]+71,built.smoke[2]-h.oz];
+   for(let x=-1;x<=1;x++)for(let y=16;y<=18;y++)put(x-h.ox,y+56,6-h.oz,y===18?14:x?(y===16?8:10):DOOR+(y-16)*16)
+ }
+ horizonStructures();
+ if(world.mode==='tour')layHorizonTour();
+ if(!baseline||baseline.length!==cells.length)baseline=cells.slice();else baseline.set(cells);
+ restore54();
+ lights();lightDirty=false;fluidChunks.clear()
+}
+// Réutiliser les maillages voisins. Le décalage n’affecte que leurs sommets,
+// les textures de lumière restent adressées dans le repère du joueur.
+function horizonMeshes(h,dx,dz,reset){
+ const old=chunks.splice(0);chunks.length=256;h.queue=[];
+ const roofs=roofHeights.slice();roofHeights.fill(0);
+ if(!reset)for(let z=0;z<N;z++){
+   const from=z+dz;if(from<0||from>=N)continue;
+   roofHeights.set(roofs.subarray(from*N+max(dx,0),from*N+N+min(0,dx)),z*N+max(0,-dx))
+ }
+ for(let i=0;i<old.length;i++){
+   const c=old[i];if(!c)continue;
+   const col=(i&15)-dx/16,row=(i>>4)-dz/16;
+   if(reset||col<0||col>15||row<0||row>15){release54(c);continue}
+   c.x-=dx;c.z-=dz;
+   c.dx=(c.dx||0)-dx;c.dz=(c.dz||0)-dz;c.wx=(c.wx||0)-dx;c.wz=(c.wz||0)-dz;
+   chunks[col+16*row]=c
+ }
+ for(let i=0;i<256;i++){
+   const u=i&15,v=i>>4,oldU=u+dx/16,oldV=v+dz/16;
+   if(chunks[i]&&!(dx&&(u===0||u===15||oldU===0||oldU===15)||dz&&(v===0||v===15||oldV===0||oldV===15)))continue;
+   h.queue.push(i)
+ }
+ const dist=i=>((i%16-7.5)*16-avatar.x)**2+(((i>>4)-7.5)*16-avatar.z)**2;
+ h.queue.sort((a,b)=>dist(a)-dist(b));
+ roofDirty=shadowDirty=true;
+}
+function buildNearby54(h,budget){
+ const end=performance.now()+budget;
+ let built=0;
+ while(h.queue.length){
+   const i=h.queue.shift();meshChunk(i%16,floor(i/16));built++;
+   if(performance.now()>end)break
+ }
+ return built
+}
+function farMesh54(h,grid){
+ const b=h.farBatch??=new Batch();
+ const color=[1,1,1,12,4,50,52,1,4,7,7];
+ const elev=(x,z)=>max(68,grid[(x+32+64*(z+32))*2])+1;
+ for(let x=-31;x<=30;x++)for(let z=-31;z<=30;z++){
+   if(x>=-16&&x<16&&z>=-16&&z<16||x*x+z*z>945)continue;
+   const off=((x+32)+(z+32)*64)*2,mat=grid[off]<68?7:color[grid[off+1]];
+   for(const {i,j,p} of faces[0].points){
+     const u=x+p[0],v=z+p[2];
+     b.add(8*u,elev(u,v),8*v,topTile(mat),i*4,j*4,0,1,1,1,1,0)
+   }
+ }
+ // Fermer les raccords verticaux entre le relief lointain et le terrain détaillé.
+ for(let f=0;f<4;f++)for(let k=-128;k<128;k++){
+   const side=f<2,edge=f%2?128:-128,x=side?edge:k,z=side?k:edge;
+   const col=column(min(127,x),min(127,z)),y=max(SEA,reliefGrid[col])+1;
+   const p=floor(k/8),q=edge/8;
+   const at=a=>side?elev(q,a):elev(a,q);
+   const fy=mix(at(p),at(p+1),k/8-p);
+   const top=max(y,fy+.01);
+   for(const [i,j] of [[0,0],[0,1],[1,1],[1,0]])b.add(x+(side?0:i),j?top:min(y,fy)-4,z+(side?i:0),3,i,j,2,1,1,1,1,0)
+ }
+ h.far=b.send(h.far)
+}
+function drawHorizonDistance(){
+ if(prefs.range>88&&horizon.far){
+   gl.uniform2f(hOffset,0,0);draw(horizon.far)
+ }
+}
+
+function moveReference54(dx,dz){
+ const relocate=p=>{p.x-=dx;p.z-=dz};
+ const k2=k=>k-dx-dz*N;
+ for(const list of [shots,particles,monsters])for(let i=list.length-1;i>=0;i--){
+   const p=list[i];relocate(p);
+   if(abs(p.x)>112||abs(p.z)>112){list.splice(i,1);continue}
+   if(p.path){p.path.length=0;p.victim=null}
+ }
+ if(mining)mining.k=k2(mining.k);
+ if(dialog==='inventory'&&typeof craftView.k==='number'&&craftView.k>=0)craftView.k=k2(craftView.k);
+ for(const stack of [actions,redo])for(let i=stack.length-1;i>=0;i--){
+   const action=stack[i];
+   for(const e of action){e[0]-=dx;e[2]-=dz}
+   if(action.some(([x,y,z])=>!inside(x,y,z))){stack.splice(i,1);continue}
+   if(action.beforeFlow)action.beforeFlow=new Map([...action.beforeFlow].filter(([k])=>inside((k&255)-B-dx,k>>16,(k>>8&255)-B-dz)).map(([k,v])=>[k2(k),v]));
+   for(const name of ['beforeFire','afterFire'])if(action[name])action[name]=action[name].filter(([k])=>inside((k&255)-B-dx,k>>16,(k>>8&255)-B-dz)).map(([k,...v])=>[k2(k),...v]);
+   for(const name of ['beforeAnimals','afterAnimals'])if(action[name])for(const a of action[name])if(a.length>2){a[1]-=dx;a[3]-=dz}
+   action.edited=null
+ }
+ creativeOvens=Object.fromEntries(Object.entries(creativeOvens).filter(([k])=>inside((k&255)-B-dx,k>>16,(k>>8&255)-B-dz)).map(([k,v])=>[k2(+k),v]));
+ if(hit&&'x' in hit)hit=null;
+ relocate(avatar)
+}
+function mount54(h,p,reset=false,pose=null){
+ const {ox,oz,grid,raw,regions}=p;
+ const dx=ox-h.ox,dz=oz-h.oz;
+ if(!reset)moveReference54(dx,dz);
+ const keep=new Set(grid);
+ for(const key of h.grid)if(!keep.has(key)){
+   h.tiles.delete(key);h.records.delete(key);h.signatures.delete(key)
+ }
+ for(const t of raw.tiles){
+   const key=region54(t.cx,t.cz);
+   h.tiles.set(key,t);
+   const v=regions.get(key);
+   if(v){h.records.set(key,v);h.signatures.set(key,JSON.stringify(v))}
+   else{h.records.delete(key);h.signatures.delete(key)}
+ }
+ Object.assign(h,{ox,oz,grid,ax:null,az:null,target:null,waiting:false});
+ const times=[hopperClock,waterTime,lavaPhase];
+ h.spare=cells;cells=p.volume;peaks=p.tops;
+ horizonBase();
+ if(!reset)[hopperClock,waterTime,lavaPhase]=times;
+ if(pose){
+   Object.assign(avatar,{yaw:0,pitch:-.12,fly:false,ground:false,...pose,x:pose.x-ox,z:pose.z-oz,vy:0});
+   if(world.survival)avatar.fly=false;
+   if(riding)mountPose(riding);
+   else{
+     const x=floor(avatar.x),z=floor(avatar.z);
+     if(!Number.isFinite(avatar.y)||avatar.y<1||avatar.y>H+10)avatar.y=surface(x,z)+1;
+     if(!world.data54.pose&&world.mode==='natural'){
+       for(let r=0,done=false;r<16&&!done;r++)for(let a=x-r;a<=x+r&&!done;a++)for(let b=z-r;b<=z+r;b++){
+         const y=surface(a,b);
+         if(y<=SEA||foliage(get(a,y,b))||liquid(get(a,y,b))||blocked(a+.5,y+1,b+.5))continue;
+         avatar.x=a+.5;avatar.y=y+1;avatar.z=b+.5;done=true;break
+       }
+       Object.assign(world.data54.spawn,{x:avatar.x+ox,y:avatar.y,z:avatar.z+oz})
+     }
+     while(avatar.y<H&&blocked(avatar.x,avatar.y,avatar.z))avatar.y++
+   }
+ }
+ reveal54();
+ horizonMeshes(h,dx,dz,reset);
+ farMesh54(h,raw.far);
+ if(!reset){h.ready=true;changed=true}
+}
+function loadingPanel54(message){
+ loading54=true;
+ panel('loading54','Horizons infinis',()=>{});
+ node('p',undefined,'hint',message);
+ const bar=node('progress',undefined,'worldProgress');bar.max=256;bar.value=0;
+ return bar
+}
+async function assemble54(h,p,pose,bar){
+ mount54(h,p,true,pose);
+ while(h.queue.length){
+   buildNearby54(h,18);bar.value=256-h.queue.length;
+   if(h.queue.length)await new Promise(r=>setTimeout(r,0))
+ }
+ h.ready=true;loading54=false;lastFrame=kilnClock=0;
+}
+async function enterHorizon(w,isNew=false){
+ if(loading54)return;
+ if(!db54.ok)return toast('Stockage indisponible. Autorise les données locales.',4000);
+ const bar=loadingPanel54('Préparation du paysage · Graine '+w.seed);
+ let next;
+ try{
+   const gen=horizonGenerator(w.seed,w.mode);
+   w.data54.spawn??=naturalSpawn54(gen,w.mode);
+   const pose=w.data54.pose||w.data54.spawn;
+   const ox=16*floor(pose.x/16),oz=16*floor(pose.z/16);
+   next={ox,oz,w,gen,tiles:new Map(),grid:[],records:new Map(),signatures:new Map(),worker:horizonWorker(),queue:[]};
+   const p=await prepare54(next,ox,oz);
+   closeHorizon();horizon=next;
+   if(isNew)worlds.push(w);
+   current=worlds.indexOf(w);world=w;
+   fuseSound.stop();viewMode=0;walkAmount=0;creativeOvens={};kilnClock=0;
+   $('#viewBtn').classList.remove('external');archery.ready=false;
+   actions.length=redo.length=particles.length=0;hit=null;bob=slope=0;
+   selected=w.selected;hotbar.splice(0,9,...(w.survival?w.pack.bar:w.bar));clockHour=w.clock;
+   resetHunt(w.health);
+   await assemble54(next,p,pose,bar);
+   if(w.data54.respawn){delete w.data54.respawn;hunt.grace=12}
+   refreshBelt();play();saveHorizon()
+ }catch(e){
+   console.error(e);loading54=false;next?.worker?.terminate();
+   if(horizon===next){
+     if(isNew)worlds.splice(worlds.indexOf(w),1);
+     loadWorld(worlds.findIndex(v=>!v.infinite))
+   }
+   worldSelect();toast('Chargement interrompu · '+e.message,6000)
+ }
+}
+async function teleport54(x,z,spawn=false){
+ const h=horizon;
+ if(!h?.ready||loading54)return;
+ const bar=loadingPanel54(spawn?'Retour au point de départ…':'Préparation du terrain…');
+ try{
+   riding=null;
+   if(!await saveHorizon())throw Error('Sauvegarde indisponible');
+   if(h.target?.work)await h.target.work;
+   const p=await prepare54(h,16*floor(x/16),16*floor(z/16),true);
+   if(h!==horizon)return;
+   particles.length=actions.length=redo.length=0;creativeOvens={};
+   resetHunt(hunt.health);
+   await assemble54(h,p,spawn?world.data54.spawn:{x,z,y:NaN},bar);
+   delete world.data54.respawn;hunt.grace=12;refreshBelt();play();await saveHorizon()
+ }catch(e){
+   loading54=false;play();toast('Voyage interrompu · '+e.message,5000);console.warn(e)
+ }
+}
+function horizonHome(){
+ const p=world.data54.spawn;
+ return teleport54(p.x,p.z,true)
+}
+function horizonFrame(){
+ const h=horizon;
+ if(!h?.ready)return;
+ if(h.queue.length)buildNearby54(h,4);
+ if(!playing||dialog==='defeat')return;
+ reveal54();
+ const dx=abs(avatar.x)>=16?Math.sign(avatar.x)*16:0,dz=abs(avatar.z)>=16?Math.sign(avatar.z)*16:0;
+ if(!dx&&!dz){h.waiting=false;return}
+ const distance=max(abs(avatar.x),abs(avatar.z));
+ if(db54.blocked(world)||h.problem){
+   if(distance>32){
+     if(!h.waiting)toast('Exploration suspendue. Ouvre le menu pour réessayer la sauvegarde ou exporter.',5500);
+     h.waiting=true
+   }
+   return
+ }
+ if(h.target?.prepared){
+   const p=h.target.prepared;
+   if((p.ox!==h.ox&&Math.sign(dx)!==Math.sign(p.ox-h.ox))||(p.oz!==h.oz&&Math.sign(dz)!==Math.sign(p.oz-h.oz))){h.target=null;return}
+   if((pistonMotions.size||doorMotions.size)&&distance<40)return;
+   saveHorizon();
+   mount54(h,p);h.waiting=false;
+   return
+ }
+ if(!h.target){
+   const task=h.target={};
+   task.work=prepare54(h,h.ox+dx,h.oz+dz).then(p=>task.prepared=p).catch(e=>{
+     if(horizon===h){h.target=null;h.problem=true;toast('Lecture interrompue. Réessaie depuis le menu.',5000);console.warn(e)}
+   })
+ }
+ h.waiting=distance>35
+}
+function horizonGuide(){
+ panel('guide54','Explorer',resumePause,true);
+ const trip=world.mode==='tour',d=world.data54;
+ node('p',undefined,'hint','Graine '+world.seed+' · Départ X '+floor(d.spawn.x)+' · Z '+floor(d.spawn.z));
+ if(trip){
+   node('h3',undefined,'','La grande traversée');
+   node('p',undefined,'hint','À la gare du chalet, monte avec un clic droit sur le wagon. Oriente-toi vers l’est, puis maintiens Z pour passer sous l’arche à X 128.');
+   node('p',undefined,'hint','Freine avec Espace et descends avec Maj. Dépose un objet dans le coffre à X 206, Z 29. Reviens au chalet, puis retrouve ton dépôt.')
+ }
+ node('p',undefined,'hint','M ouvre la carte des régions découvertes. Les coordonnées indiquent ta position dans le monde. Tu peux revenir au départ depuis le menu.');
+ node('p',undefined,'hint','Les machines éloignées attendent ton retour. Les menus laissent vivre les alentours. Exporte ton monde avant de changer de navigateur ou de dossier.');
+ button('Reprendre',play,'yes')
+}
+
+
+let savedPrefs54='';
+function rememberPreferences54(){
+ const text=JSON.stringify(prefs);if(text===savedPrefs54)return;
+ try{localStorage.setItem('cimes.prefs54',text);savedPrefs54=text}catch{}
+}
+remember();
+try{
+ const p=JSON.parse(localStorage.getItem('cimes.prefs54'));
+ if(p){for(const k of Object.keys(defaults))if(typeof p[k]==='boolean'&&typeof defaults[k]==='boolean')prefs[k]=p[k];
+   prefs.view=number(p.view,55,100,74);prefs.speed=number(p.speed,.3,2.4,1);prefs.range=number(p.range,64,220,188)}
+}catch{}
+soundIcon();loadWorld(current);home();
+const horizonsReady=db54.open().then(list=>{
+ for(const meta of list)try{worlds.push(reviveHorizon(meta))}catch(e){console.warn('Monde non chargé',e)}
+ if(dialog==='worlds')worldSelect()
+});
 if(saveError)toast('Sauvegarde locale indisponible. Exporte tes mondes pour les conserver.',4800);
 let lastFrame=0,lastStats=0;
 // À faible cadence, synchroniser les passages dans les faisceaux et le vol
@@ -14732,6 +16584,7 @@ function frame(now){
  requestAnimationFrame(frame);
  syncKilnClock();
  if(document.hidden)return;
+ if(horizon&&!loading54)horizonFrame();
  const running=worldRunning();
  if(dialog&&!running&&stamp===scene.width+scene.height*10000&&lastFrame&&now-lastFrame<240)return;
  if(!playing&&now-lastFrame<32)return;

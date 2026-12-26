@@ -10,6 +10,26 @@ Projet créé par **GPT-6.3 Astra** en *vibe coding*.
 
 Pour jouer hors ligne, ouvre le fichier téléchargé dans ton navigateur. Tes mondes sont enregistrés dans ce navigateur. Pense à les exporter avant de changer d’appareil ou de déplacer le fichier.
 
+## [v0.54.0 — Horizons infinis](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.54.0)
+
+Sur PC, ouvre **Mes mondes → Horizons infinis**. Laisse la graine vide pour tirer un paysage au hasard, ou saisis une graine pour le retrouver. Choisis ton départ sur un terrain naturel, avec un chalet ou dans une prairie plane.
+
+Le paysage se construit à mesure que tu avances dans les quatre directions. La carte **M** montre les régions découvertes. Fais-la glisser, zoome avec la molette et retrouve le point de départ ou les mines et villages que tu as visités. Tu peux aussi copier la graine.
+
+### La grande traversée
+
+Ouvre **Mes mondes → La grande traversée → Créer et jouer**. Le monde d’essai démarre en Survie, avec trois lingots dans ton sac.
+
+1. Monte dans le wagon avec un clic droit. Maintiens **Z** pour partir vers l’est.
+2. Passe sous l’arche **128** qui marque l’ancienne limite du monde. Freine avec **Espace** et descends avec **Maj** au terminus.
+3. Dépose les lingots dans le coffre en **X 206, Z 29**. Retourne au chalet depuis le menu **Échap**, puis reviens vérifier le contenu du coffre.
+
+[Voir la traversée (20 s)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.54.0/Cimes-Horizons.mp4) · [Aperçu de l’arche](https://github.com/redeagle76-afk/Cimes/releases/download/v0.54.0/Cimes-Traversee.png) · [Monde d’essai (JSON)](https://github.com/redeagle76-afk/Cimes/releases/download/v0.54.0/Cimes-Grande-Traversee.json)
+
+**Tes anciennes parties restent jouables sur leur carte d’origine.** Crée un monde Horizons pour explorer au-delà des anciennes limites. Les machines proches fonctionnent même dans les menus. Loin du joueur, elles attendent son retour. Le navigateur doit autoriser le stockage local pour conserver les nouveaux mondes.
+
+[Plan, choix techniques et essais sur PC](./PLAN-v0.54.0.md)
+
 ## [v0.53.1 — Le monde continue dans les menus](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.53.1)
 
 Les trains roulent, les fours chauffent et les coffres se remplissent sous tes yeux, même quand tu ouvres l’inventaire, la carte ou le menu avec **Échap**. La sauvegarde automatique reste active.

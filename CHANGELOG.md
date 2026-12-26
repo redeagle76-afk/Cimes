@@ -1,5 +1,33 @@
 # Notes de version de Cimes
 
+## v0.54.0 — Horizons infinis
+
+### Partir à l’aventure
+
+Choisis **Mes mondes → Horizons infinis** sur PC. À pied, en vol ou en wagon, tu peux désormais dépasser les anciennes limites de la vallée. Le relief apparaît au fil de ton trajet en X et Z. Le monde garde 136 niveaux de hauteur.
+
+- **Graine aléatoire.** Le champ vide crée une nouvelle géographie. Une graine saisie reproduit le même terrain de départ avec le même générateur et les mêmes options. Tu peux la copier depuis la carte.
+- **Onze milieux.** Les reliefs, les côtes, les forêts et les cours d’eau changent de forme et de taille selon la graine. Les animaux suivent leur habitat. Le départ naturel cherche la terre ferme. Le chalet et la prairie plane restent disponibles.
+- **Exploration.** De nouveaux hameaux, galeries, anciens rails et donjons apparaissent loin du départ. Le monde conserve les constructions, les coffres pillés, les wagons démontés et les relations avec les habitants.
+- **Carte M.** Explore les régions découvertes avec la souris, la molette ou les flèches. Retrouve ta position, le départ et les lieux repérés. **Échap → Guide d’exploration** rappelle les commandes en jeu.
+
+### Ce qui se passe quand tu t’éloignes
+
+Les trains accompagnent le joueur et les mécanismes proches fonctionnent dans les menus. Les machines lointaines se mettent en attente. Quand tu reviens, les cuissons et transferts reprennent sans produire rétroactivement des objets pendant ton absence.
+
+### Monde d’essai · La grande traversée
+
+Dans **Mes mondes → La grande traversée**, garde la graine proposée par défaut (6349) et choisis **Créer et jouer**. Fais un clic droit sur le wagon puis maintiens **Z** pour rouler vers l’est. Passe sous l’arche de l’ancienne frontière à **X 128**. Freine avec **Espace** et descends avec **Maj**.
+
+Au terminus, range les trois lingots dans le coffre en **X 206, Z 29**. Retourne au départ depuis le menu du jeu et retrouve ton dépôt. La vidéo jointe présente le voyage en accéléré.
+
+### Sauvegardes et compatibilité
+
+- Les mondes classiques et les ateliers conservent leurs dimensions, leurs constructions et le format JSON v1. Aucune conversion automatique.
+- Les mondes Horizons conservent la graine, les régions découvertes et les modifications dans IndexedDB. Le terrain intact se régénère à la demande. L’espace de stockage dépend de ton navigateur.
+- Pour sauvegarder une copie ou changer de navigateur, choisis **Mes mondes → Exporter**. Le JSON v2 inclut les régions éloignées. **Importer** crée une partie indépendante dans la v0.54.0.
+- Le jeu reste autonome dans **Cimes.html**. La génération fonctionne hors ligne avec un calcul en arrière-plan et un mode de secours si le navigateur le refuse.
+
 ## v0.53.1 — Le monde continue dans les menus
 
 Dans **Mes mondes → Atelier des entonnoirs**, choisis **Créer et jouer**. Coupe le levier central, puis ouvre le coffre de destination. Regarde la pile de bois grandir sans fermer le coffre. Passe ensuite à l’onglet **Four** pour suivre la cuisson des lingots.
