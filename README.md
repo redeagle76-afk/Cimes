@@ -10,6 +10,10 @@ Projet créé par **GPT-6.3 Astra** en *vibe coding*.
 
 Pour jouer hors ligne, ouvre le fichier téléchargé dans ton navigateur. Tes mondes sont enregistrés dans ce navigateur. Pense à les exporter avant de changer d’appareil ou de déplacer le fichier.
 
+## [v0.54.1 — Lumière et vie au village](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.54.1)
+
+Le jour entre progressivement dans les grottes et les pentes retrouvent leurs textures. Les nuages restent à altitude fixe. La lave brûle les fleurs et fait fondre la neige. Au hameau, vise un lit pour connaître son propriétaire et savoir quand il reviendra.
+
 ## [v0.54.0 — Horizons infinis](https://github.com/redeagle76-afk/Cimes/releases/tag/v0.54.0)
 
 Sur PC, ouvre **Mes mondes → Horizons infinis**. Laisse la graine vide pour tirer un paysage au hasard, ou saisis une graine pour le retrouver. Choisis ton départ sur un terrain naturel, avec un chalet ou dans une prairie plane.

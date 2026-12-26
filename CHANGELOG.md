@@ -1,5 +1,24 @@
 # Notes de version de Cimes
 
+## v0.54.1 — Lumière et vie au village
+
+### Exploration
+
+- **Nuages.** Ils gardent leur altitude et dérivent horizontalement. En vol, tu peux les traverser et les survoler.
+- **Lave et feu.** Les quatre variétés de fleurs brûlent. Une coulée de lave les détruit définitivement. La neige fond en eau au contact du feu ou de la lave, comme la glace.
+- **Grottes.** La lumière du jour diminue sur dix blocs depuis les ouvertures. Creuser un puits ou murer une galerie modifie son éclairage. Les profondeurs sans source lumineuse restent noires.
+- **Pentes.** Les faces verticales de neige, de terre et de roche conservent leurs textures même sous un angle rasant.
+
+### Vie au hameau
+
+Un villageois tombé au combat réapparaît chez lui après 30 secondes si un de ses lits est intact et qu’une place est libre. Sans lit, il reste absent, même après rechargement. Les maisons à étage disposent de deux lits.
+
+Vise un lit pour lire le nom de son propriétaire, le délai de retour ou le bloc manquant. Pour le réparer, replace les tuiles rouges et le crépi blanc aux emplacements d’origine.
+
+### Mise à jour sur PC
+
+Exporte tes mondes depuis **Mes mondes** avant de remplacer le fichier. Ouvre le nouveau **Cimes.html** au même emplacement et dans le même navigateur pour retrouver tes parties.
+
 ## v0.54.0 — Horizons infinis
 
 ### Partir à l’aventure

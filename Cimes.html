@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#382831">
-<title>Cimes v0.54.0 • Un monde en blocs</title>
+<title>Cimes v0.54.1 • Un monde en blocs</title>
 <link rel="icon" href="data:,">
 <style>*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;touch-action:manipulation}
 :root{--ink:#33222b;--cream:#fff0ca;--edge:clamp(3px,.3vw,6px);--slot:clamp(37px,min(5.15vw,8.5vh),76px);--step:clamp(3px,.35vw,6px)}
@@ -637,7 +637,7 @@ const clamp=(x,a,b)=>max(a,min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 function smooth(a,b,x){const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 function random(seed){let n=seed|0;return ()=>{n=n+0x6D2B79F5|0;let v=Math.imul(n^n>>>15,n|1);v^=v+Math.imul(v^v>>>7,v|61);return ((v^v>>>14)>>>0)/4294967296}}
 const ids=[null,'Herbe','Terre','Roche','Sable','Tronc','Feuilles','Eau','Planches','Tuiles','Fenêtre','Pierre taillée','Neige','Crépi','Noyer','Feuillage','Coquelicot','Bouton d’or','Herbes folles','Lanterne','Sentier','Ardoise','Sapin','Marguerite','Argile','Cuivre','Cristal','Verre','Lavande','Pierre moussue',null,null,'Céramique bleue'];
-const WATER=7,LAVA=33,OBSIDIAN=34,ICE=35,FALL=8;
+const WATER=7,SNOW=12,LAVA=33,OBSIDIAN=34,ICE=35,FALL=8;
 const BENCH=36,KILN=37,MOONLAMP=43,CHEST=44;
 const COAL_ORE=48,COAL=113;
 const SANDSTONE=49,REDROCK=50,CACTUS=51,DRYGRASS=52,ACACIA=53,WILLOW=54,FROSTPINE=55;
@@ -818,16 +818,17 @@ const lavaCells=new Set(),burning=new Map(),steam=new Map(),grassDistance=new Ma
 const leafTypes=[6,15,22,ACACIA,WILLOW,FROSTPINE],bladeTypes=[18,REED,TUSSOK];
 const foliage=id=>id===APPLE_LEAVES||id===APPLE_BUDS||leafTypes.includes(id);
 const grassBlock=id=>id===1||id===DRYGRASS;
-const grass=id=>grassBlock(id)||bladeTypes.includes(id)||id===WHEAT||id===STUBBLE;
+const wildPlant=id=>id===16||id===17||id===23||id===28||bladeTypes.includes(id);
+const grass=id=>grassBlock(id)||wildPlant(id)||id===WHEAT||id===STUBBLE;
 const fuseTime=20;
 const fuel=id=>id===5||id===8||id===14||id===BENCH||id===41||id===CHEST||id===CACTUS||id===EXPLOSIVE||foliage(id)||grass(id)||isLadder(id)||isPanel(id)&&panelMaterial(id)===0;
-const burnDuration=id=>id===EXPLOSIVE?fuseTime:bladeTypes.includes(id)?8:grassBlock(id)?14:foliage(id)||id===CACTUS?20:40;
+const burnDuration=id=>id===EXPLOSIVE?fuseTime:wildPlant(id)?8:grassBlock(id)?14:foliage(id)||id===CACTUS?20:40;
 const grassReach=4;
 const captureFires=()=>Array.from(burning,([k,age])=>grassDistance.has(k)?[k,age,grassDistance.get(k)]:[k,age]);
 const column=(x,z)=>x+B+(z+B)*N, index=(x,y,z)=>column(x,z)+L*y;
 const inside=(x,y,z)=>x>=-B&&x<B&&z>=-B&&z<B&&y>=0&&y<H;
 const get=(x,y,z)=>inside(x,y,z)?cells[index(x,y,z)]:0;
-const plant=b=>b===16||b===17||b===18||b===23||b===28||b===REED||b===TUSSOK||b===WHEAT||b===STUBBLE||isTorch(b)||circuitPiece(b)||isLadder(b)||isRail(b);
+const plant=b=>wildPlant(b)||b===WHEAT||b===STUBBLE||isTorch(b)||circuitPiece(b)||isLadder(b)||isRail(b);
 const restsOnFloor=b=>plant(b)&&!mounted(b);
 const liquid=b=>b===WATER||b===LAVA;
 const solid=b=>b!==0&&!liquid(b)&&!plant(b);
@@ -1458,7 +1459,7 @@ function seedStrata(seed){
 // l'est et v vers le sud. Les seuils restent au même niveau que les rues.
 function buildHamlet(cx,cz,terrain){
   const {put,get,column,reliefGrid,biomeGrid,surface,SEA}=terrain||hamletTerrain();
-  const rand=random(0x567116),fixtures=[];
+  const rand=random(0x567116),fixtures=[],villageBeds=[];
   const ownership=new Map(),chests=new Map();
   let owner=-1;
   // Les droits suivent les blocs effectivement posés, pas le volume des
@@ -1545,6 +1546,12 @@ function buildHamlet(cx,cz,terrain){
     owner=resident;
     const top=tall?8:4;
     const p=(a,y,b,id)=>set(x+a,15+y,z+b,id);
+    // Garder les deux emplacements du lit, même après démolition et réparation.
+    const bed=(a,y,b,dir)=>{
+      p(a,y,b,9);p(a+(dir===1?1:0),y,b+(dir===N?1:0),13);
+      const foot=index(cx+x+a,15+y+STRATA,cz+z+b);
+      villageBeds.push({resident,foot,head:foot+dir})
+    };
     const col=(a,b,y,h,id)=>post(x+a,z+b,15+y,15+h,id);
     for(let i=-r;i<=r;i++)for(let k=-d;k<=d;k++){
       const end=abs(k)===d,wall=end||abs(i)===r;
@@ -1580,7 +1587,7 @@ function buildHamlet(cx,cz,terrain){
     // Cheminée, foyer, tables, banc et lit à l'écart de la porte.
     col(r-1,-d+1,1,top+r+1,11);p(r-1,top+r+2,-d+1,21);
     p(r-1,1,-d+2,19);p(r-2,1,-d+1,41);
-    p(-1,1,-d+1,9);p(0,1,-d+1,13);
+    bed(-1,1,-d+1,1);
     p(-1,1,1,8);p(-1,3,0,19);
     if(work===KILN||work===CHEST)fit(x+r-1,16,z+1,work);
     else p(r-1,1,1,work);
@@ -1591,7 +1598,7 @@ function buildHamlet(cx,cz,terrain){
         col(-r+1,d-j,1,j,14);
         if(j>=2&&j<4)p(-r+1,4,d-j,0)
       }
-      p(0,5,-1,8);p(0,6,-1,19);p(1,5,1,9);p(1,5,2,13)
+      p(0,5,-1,8);p(0,6,-1,19);bed(1,5,1,N)
     }
     owner=-1
   }
@@ -1687,7 +1694,7 @@ function buildHamlet(cx,cz,terrain){
     const u=s*(2+floor(rand()*3));
     if(at(u,15,v)===1&&!at(u,16,v))set(u,16,v,flower())
   }
-  return {fixtures,ownership,chests,homes:[[-15,-6],[15,-9],[-7,-16],[-14,5],[9,-18],[14,2]],
+  return {fixtures,ownership,chests,villageBeds,homes:[[-15,-6],[15,-9],[-7,-16],[-14,5],[9,-18],[14,2]],
     jobs:[[10,18],[8,-7],[-7,-6],[-10,10],[17,-17],[7,0]],
     meet:[[-4,0],[4,0],[-3,-4],[-2,3],[3,-4],[2,3]],spawn:[0,22]}
 }
@@ -2039,7 +2046,10 @@ function releaseVillageBlock(k){
 function setPermanent(k,id,refund=adjust){
   if(hamlet&&cells[k]!==id&&hamlet.ownership.has(k)&&!(isDoor(cells[k])&&isDoor(id)))releaseVillageBlock(k);
   // Une paroi ajoutée ou percée peut changer la portée d'une lampe voisine.
-  if(opaque(cells[k])!==opaque(id)&&(k>>16)<=reliefGrid[k&65535]&&glow[k])lightDirty=true;
+  if((k>>16)<=reliefGrid[k&65535]&&opaque(cells[k])!==opaque(id)){
+    roofDirty=true;
+    if(glow[k])lightDirty=true
+  }
   // Rendre aussi le chargement si le rail disparaît juste avant une sauvegarde.
   if(isRail(cells[k])&&!isRail(id)){
     for(const tr of trains){
@@ -2252,7 +2262,7 @@ function phaseFire(){
   if(!burning.size&&!lavaCells.size)return;
   const ignite=new Map(),spent=[],melt=new Set();
   const last=redo.length?null:actions.at(-1);
-  const warm=k=>{if(cells[k]===ICE)melt.add(k)};
+  const warm=k=>{if(cells[k]===ICE||cells[k]===SNOW)melt.add(k)};
   function kindle(k,distance=0){
     if(!fuel(cells[k])||burning.has(k)||soaked(k))return;
     if(distance<=grassReach)ignite.set(k,min(distance,ignite.get(k)??Infinity))
@@ -2344,7 +2354,7 @@ function phaseFluids(lavaDue){
       rememberTerrain(last,k,id);
       setPermanent(k,id)
     }else{
-      if((bladeTypes.includes(old)||isLadder(old))&&id===LAVA){
+      if(id===LAVA&&(wildPlant(old)||isLadder(old))){
         rememberTerrain(last,k,0);
         setPermanent(k,0)
       }
@@ -5196,6 +5206,7 @@ uniform highp sampler2DArray atlas;
 uniform highp sampler2DShadow shadows;
 uniform highp sampler2D roofMap;
 uniform highp sampler3D lightMap;
+uniform highp sampler3D skyMap;
 in vec3 world;
 in vec4 props;
 in vec4 tint;
@@ -5255,13 +5266,32 @@ void main(){
   visibility*=smoothstep(.02,.49,lit);
   vec3 ambient=vec3(.585,.655,.805)*(.765+.235*lit);
   vec3 direct=vec3(.527,.432,.252)*lit*visibility;
-  // Lire le côté visible de la surface. La hauteur du plafond permet aussi
-  // de plonger dans le noir une galerie creusée à flanc de montagne.
+  // À angle rasant, un échantillonnage normalisé peut lire le plafond
+  // voisin. Utiliser la même case d'air entière pour le plafond et le jour.
   vec3 air=world-ray*.006;
-  vec2 uvRoof=air.xz/vec2(textureSize(roofMap,0))+.5;
-  float cave=depths*step(air.y,texture(roofMap,uvRoof).r*255.)*(max(abs(air.x),abs(air.z))<127.98?1.:0.);
+  ivec2 gridSize=textureSize(roofMap,0);
+  ivec3 cell=ivec3(floor(air.xzy))+ivec3(gridSize/2,0);
+  float cave=0.;
+  if(depths>0.&&cell.z>=0&&all(greaterThanEqual(cell.xy,ivec2(0)))&&all(lessThan(cell.xy,gridSize))){
+    float roof=round(texelFetch(roofMap,cell.xy,0).r*255.);
+    if(float(cell.z)<roof)cave=1.;
+  }
   float placed=0.;
-  if(cave>0.)placed=texture(lightMap,vec3(uvRoof,air.y/float(textureSize(lightMap,0).z))).r;
+  if(cave>0.){
+    vec3 size=vec3(textureSize(skyMap,0));
+    vec3 probe=air.xzy+vec3(vec2(gridSize)*.5,0.);
+    placed=texture(lightMap,probe/size).r;
+    // Interpoler le long des parois. Limiter le mélange aux demi-pas du
+    // dégradé pour que le jour ne traverse pas les coins de roche.
+    float reach=texelFetch(skyMap,cell,0).r;
+    if(reach>0.){
+      if(face<1.5)probe.z=float(cell.z)+.5;
+      else if(face<3.5)probe.y=float(cell.y)+.5;
+      else if(face<5.5)probe.x=float(cell.x)+.5;
+      float soft=texture(skyMap,probe/size).r;
+      cave=1.-smoothstep(0.,1.,clamp(soft,reach-.05,reach+.05));
+    }
+  }
   float carried=torchPoint.w*(1.-smoothstep(.65,7.8,distance(world,torchPoint.xyz)));
   float daylight=day*(1.-cave);
   vec3 l=mix(vec3(.175,.228,.4)*(.6+lit*.36),ambient+direct,day);
@@ -5276,7 +5306,8 @@ void main(){
     // La vision nocturne modifie l'image, pas les règles d'apparition.
     vec3 lamp=vec3(1.36,.96,.59)*placed;
     vec3 held=vec3(1.17,.88,.57)*carried*(.97+.035*sin(11.*time));
-    l=max(vec3(.76,.92,1.05)*nightSight,lamp+held*(1.-.62*placed))*(.8+.28*lit);
+    vec3 interior=max(vec3(.76,.92,1.05)*nightSight,lamp+held*(1.-.62*placed))*(.8+.28*lit);
+    l=mix(l,interior,cave);
   }
   if(((tile==10||tile==26)&&cave==0.)||tile==19||tile==43||tile==${LAMP_LIT})l=max(l,vec3(1.055,1.005,.84));
   if(tile==${TORCH})l=props.y<.4375?vec3(1.14,1.05+.12*sin(time*12.+world.x),1.):max(l,vec3(.94,.78,.62));
@@ -5357,6 +5388,7 @@ gl.useProgram(worldProgram);
 gl.uniform1i(gl.getUniformLocation(worldProgram,'atlas'),0);
 gl.uniform1i(gl.getUniformLocation(worldProgram,'shadows'),1);
 const roofHeights=new Uint8Array(L),roofMap=gl.createTexture(),lightMap=gl.createTexture();
+const skyReach=new Uint8Array(cells.length),skyMap=gl.createTexture();
 let roofDirty=true;
 const hOffset=gl.getUniformLocation(worldProgram,'chunkOffset'),hShadow=gl.getUniformLocation(shadowProgram,'chunkOffset');
 gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofMap);
@@ -5365,12 +5397,15 @@ gl.uniform1i(gl.getUniformLocation(worldProgram,'roofMap'),2);
 gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_3D,lightMap);
 gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8,N,N,cells.length/L);
 gl.uniform1i(gl.getUniformLocation(worldProgram,'lightMap'),3);
-for(const [unit,target,filter] of [[gl.TEXTURE2,gl.TEXTURE_2D,gl.NEAREST],[gl.TEXTURE3,gl.TEXTURE_3D,gl.LINEAR]]){
+gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_3D,skyMap);
+gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8,N,N,cells.length/L);
+gl.uniform1i(gl.getUniformLocation(worldProgram,'skyMap'),4);
+for(const [unit,target,filter] of [[gl.TEXTURE2,gl.TEXTURE_2D,gl.NEAREST],[gl.TEXTURE3,gl.TEXTURE_3D,gl.LINEAR],[gl.TEXTURE4,gl.TEXTURE_3D,gl.LINEAR]]){
   gl.activeTexture(unit);
   for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])texParam(target,p,filter);
   for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])texParam(target,p,gl.CLAMP_TO_EDGE)
+  if(target===gl.TEXTURE_3D)texParam(target,gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE)
 }
-texParam(gl.TEXTURE_3D,gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE);
 gl.activeTexture(gl.TEXTURE0);
 gl.frontFace(gl.CW);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
 const indices=gl.createBuffer();
@@ -5428,6 +5463,42 @@ const chunks=[],NEAR=16,base=new Batch(),water=new Batch(),molten=new Batch(),li
 let shadowDirty=true;
 const glow=new Uint8Array(cells.length);
 const torchSites=[];
+// Le jour pénètre par les ouvertures de la roche et perd un niveau par
+// face franchie. Le calcul est indépendant des lampes et du cycle solaire.
+function updateSkylight(){
+  const queue=[];
+  skyReach.fill(0);
+  for(let c=0;c<L;c++){
+    let roof=reliefGrid[c];
+    while(roof>0&&!opaque(cells[c+roof*L]))roof--;
+    roofHeights[c]=roof
+  }
+  // Seules les différences de hauteur peuvent exposer une paroi au ciel.
+  for(let c=0;c<L;c++){
+    const roof=roofHeights[c];
+    let edge=roof;
+    for(const d of sides)if(canStep(c,d))edge=min(edge,roofHeights[c+d]);
+    for(let y=edge+1;y<roof;y++){
+      const k=c+y*L;
+      if(!opaque(cells[k])){skyReach[k]=250;queue.push(k)}
+    }
+  }
+  let level;
+  function spread(k){
+    if(skyReach[k]||(k>>16)>=roofHeights[k&65535]||opaque(cells[k]))return;
+    skyReach[k]=level;queue.push(k)
+  }
+  for(let i=0;i<queue.length;i++){
+    const k=queue[i];
+    level=skyReach[k]-25;
+    if(level>0)eachFace(k,spread)
+  }
+  gl.activeTexture(gl.TEXTURE2);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,N,gl.RED,gl.UNSIGNED_BYTE,roofHeights);
+  gl.activeTexture(gl.TEXTURE4);
+  gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,N,N,H,gl.RED,gl.UNSIGNED_BYTE,skyReach);
+  gl.activeTexture(gl.TEXTURE0);roofDirty=false
+}
 function lights(){
   glow.fill(0);
   torchSites.length=0;
@@ -6320,12 +6391,6 @@ function meshChunk(cx,cz,wetOnly=false){
   let x0=cx*NEAR-B,z0=cz*NEAR-B, hi=1;
   for(let z=z0;z<z0+NEAR;z++)for(let x=x0;x<x0+NEAR;x++){
     let top=min(H-1,max(surface(x,z)+1,wallHeights[column(x,z)]));
-    if(!wetOnly){
-      const c=column(x,z);
-      let roof=min(top,reliefGrid[c]);
-      while(roof>0&&!opaque(cells[c+roof*L]))roof--;
-      if(roofHeights[c]!==roof){roofHeights[c]=roof;roofDirty=true}
-    }
     hi=max(hi,top);
     for(let y=0;y<=top;y++){
       let tile=cells[index(x,y,z)];if(!tile||wetOnly&&!liquid(tile)&&tile!==ICE)continue;
@@ -6385,6 +6450,7 @@ function meshChunk(cx,cz,wetOnly=false){
   chunks[key]=chunk
 }
 function buildAll(){
+  roofDirty=true;
   lights();
   for(let z=0;z<N/NEAR;z++)for(let x=0;x<N/NEAR;x++)meshChunk(x,z)
 }
@@ -6433,8 +6499,8 @@ function drawFire(t,camera){
       }
       continue
     }
-    const tuft=bladeTypes.includes(cells[k]),turf=grassBlock(cells[k]);
-    if(turf&&bladeTypes.includes(cells[k+L])&&burning.has(k+L))continue;
+    const tuft=wildPlant(cells[k]),turf=grassBlock(cells[k]);
+    if(turf&&wildPlant(cells[k+L])&&burning.has(k+L))continue;
     const seed=((Math.imul(k,2654435761)>>>12)%1024)/79;
     const progress=age/burnDuration(cells[k]);
     const intensity=(.64+.36*min(1,age/3))*(1-.48*smooth(.77,1,progress));
@@ -6680,6 +6746,7 @@ function landscape(t,dt,camera,day,weather){
   if(hamlet&&!camera.menu){
     drawHamletWheel(hamlet,t);
     for(const a of villagers){
+      if(!a.hp)continue;
       const dx=a.x-camera.x,dz=a.z-camera.z;
       if(dx*dx+dz*dz>62**2||abs(a.y-camera.y)>35||abs(camera.pitch)<1.15&&dx*sin(camera.yaw)-dz*cos(camera.yaw)<-2)continue;
       if(solid(get(floor(a.x),a.y-1,floor(a.z))))box(a.x,a.y+.014,a.z,.64,.012,.48,0x21182e,a.yaw,-4,.38);
@@ -6704,7 +6771,7 @@ function landscape(t,dt,camera,day,weather){
   for(const [x,y,z0,w,h,d] of clouds){
     const z=horizon?((z0+720-horizon.oz%480)%480+480)%480-240:z0;
     let a=(x+1000+t*.66-(horizon?.ox||0)%480)%480-240;
-    if((a-camera.x)*sin(camera.yaw)-(z-camera.z)*cos(camera.yaw)>-16)box(a,y+max(SEA-12,camera.y-31),z,w,h,d,0xffffff,0,-2)
+    if((a-camera.x)*sin(camera.yaw)-(z-camera.z)*cos(camera.yaw)>-16)box(a,y+(SEA-12),z,w,h,d,0xffffff,0,-2)
   }
   if(smoke&&get(smoke[0],smoke[1]-1,smoke[2])===21)for(let k=0;k<8;k++){
     let f=(k+t*.98)%8,u=.88+f*.115;
@@ -6855,7 +6922,8 @@ function drawPlayer(t){
   const loc=n=>gl.getUniformLocation(playerProgram,n);
   const c=column(floor(avatar.x),floor(avatar.z)),level=floor(avatar.y+1);
   const dark=level<roofHeights[c]&&held!==TORCH&&!(world.survival&&world.pack.items[BEACON_RELIC]);
-  gl.uniform1f(loc('bodyLight'),dark?glow[c+L*level]/255:1);
+  const k=c+L*level;
+  gl.uniform1f(loc('bodyLight'),dark?max(glow[k]/255,smooth(0,255,skyReach[k])):1);
   gl.uniform3f(loc('root'),avatar.x,avatar.y+slope-(riding?.245:0)+abs(stride)*.047+.004*(1+sin(t*2.7)),avatar.z);
   gl.uniform2f(loc('facing'),sin(yaw),cos(yaw));
   const chassis=riding&&wagonAt(riding);
@@ -6868,11 +6936,7 @@ function drawPlayer(t){
 }
 
 function render(cam,t,dt,day,range=202){
-  if(roofDirty){
-    gl.activeTexture(gl.TEXTURE2);
-    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,N,gl.RED,gl.UNSIGNED_BYTE,roofHeights);
-    gl.activeTexture(gl.TEXTURE0);roofDirty=false
-  }
+  if(roofDirty)updateSkylight();
   const w=scene.width,h=scene.height;
   const {x,y,z,pitch,yaw}=cam;
   let sx=sin(yaw),cx=cos(yaw),sy=sin(pitch),cy=cos(pitch);
@@ -8323,7 +8387,7 @@ function villageWalkable(k){
 function villageCell(a){return index(floor(a.x),hamlet.y,floor(a.z))}
 function villageRoute(a,target){
   const start=villageCell(a),queue=[start],parent=new Map([[start,-1]]),occupied=new Set();
-  for(const b of villagers)if(b!==a){
+  for(const b of villagers)if(b.hp&&b!==a){
     occupied.add(villageCell(b));
     if((a.angry||a.foe)&&b.route.length)occupied.add(b.route.at(-1))
   }
@@ -8353,7 +8417,7 @@ function villageRoute(a,target){
   const path=[];
   for(let k=end;k!==-1;k=parent.get(k))path.push(k);
   // Dans une file serrée, éviter de faire demi-tour pour se recentrer.
-  if((a.angry||a.foe)&&(occupied.has(start)||villagers.some(b=>a!==b&&(a.x-b.x)**2+(a.z-b.z)**2<1)))path.pop();
+  if((a.angry||a.foe)&&(occupied.has(start)||villagers.some(b=>b.hp&&a!==b&&(a.x-b.x)**2+(a.z-b.z)**2<1)))path.pop();
   return path
 }
 function calmResident(a){
@@ -8400,13 +8464,22 @@ function strikeResident(a){
 function lowerVillageWeapon(a){
   a.aiming=false;a.draw=0;a.kick=0;a.pitch=0;a.checkLine=0
 }
-function residentShelter(a){
-  for(const place of [hamlet.homes,hamlet.meet,hamlet.jobs]){
+function intactVillageBed({foot,head}){
+  return cells[foot]===9&&cells[head]===13&&!burning.has(foot)&&!burning.has(head)
+}
+function hasVillageBed(id){
+  return hamlet.villageBeds.some(b=>b.resident===id&&intactVillageBed(b))
+}
+function residentShelter(a,respawn=false){
+  for(const place of respawn?[hamlet.homes]:[hamlet.homes,hamlet.meet,hamlet.jobs]){
     const base=villagePoint(place[a.id]);
     for(const k of [base,...sides.map(d=>base+d)]){
-      if(!villageWalkable(k)||isDoor(cells[k])||villagers.some(b=>b!==a&&villageCell(b)===k))continue;
-      a.x=(k&255)-B+.5;a.z=(k>>8&255)-B+.5;a.yaw=0;a.walking=0;
-      a.route=[];a.rethink=0;return
+      if(!villageWalkable(k)||isDoor(cells[k])||villagers.some(b=>b.hp&&b!==a&&villageCell(b)===k))continue;
+      const x=(k&255)-B,z=(k>>8&255)-B;
+      if(respawn&&(overlaps(x,a.y,z)||overlaps(x,a.y+1,z)||
+        monsters.some(m=>abs(m.y-a.y)<2&&abs(m.x-x-.5)<.85&&abs(m.z-z-.5)<.85)))continue;
+      a.x=x+.5;a.z=z+.5;a.yaw=0;a.walking=0;
+      a.route=[];a.rethink=0;return true
     }
   }
 }
@@ -8420,8 +8493,9 @@ function hurtResident(a,damage,m){
   const nearby=hypot(a.x-avatar.x,a.y-avatar.y,a.z-avatar.z)<26;
   if(nearby)effect(1,.86,.27);
   if(!a.hp){
-    calmResident(a);residentShelter(a);
-    if(nearby)toast(villagePeople[a.id].name+' se repose après le combat · '+residentRest+' s',2200)
+    calmResident(a);
+    if(nearby)toast(villagePeople[a.id].name+(hasVillageBed(a.id)?
+      ' réapparaîtra dans '+residentRest+' s.':' ne peut pas revenir sans lit.'),2400)
   }
 }
 // La défense contre un monstre n'affecte jamais la colère envers le joueur.
@@ -8522,11 +8596,12 @@ function stepVillage(dt){
     for(const a of villagers){if(!a.hp)a.healAt+=dt;if(a.angry)a.until+=dt}
     return
   }
-  const normal=villageRoutine(),danger=villagers.some(villageShelter);
+  const normal=villageRoutine(),danger=villagers.some(a=>a.hp&&villageShelter(a));
   for(const a of villagers){
     if(!a.hp){
-      if(elapsed<a.healAt)continue;
-      a.hp=residentHealth;a.safeUntil=elapsed+3;a.task=null;changed=true
+      if(elapsed<a.healAt||!hasVillageBed(a.id)||!residentShelter(a,true))continue;
+      a.hp=residentHealth;a.safeUntil=elapsed+3;a.task=null;changed=true;
+      continue
     }
     if(danger)a.alert=elapsed+20;
     if(a.angry&&(!world.survival||elapsed>=a.until))calmResident(a);
@@ -8579,7 +8654,7 @@ function stepVillage(dt){
         const step=min(d,dt*(chase||a.angry?3.8:afraid?3.6:task==='homes'?2.5:1.75));
         const u=a.x+dx/d*step,v=a.z+dz/d*step;
         const crowd=close&&(u-avatar.x)**2+(v-avatar.z)**2<.46&&dx*px+dz*pz>0||
-          villagers.some(p=>p!==a&&(p.x-u)**2+(p.z-v)**2<.4&&dx*(p.x-a.x)+dz*(p.z-a.z)>0);
+          villagers.some(p=>p.hp&&p!==a&&(p.x-u)**2+(p.z-v)**2<.4&&dx*(p.x-a.x)+dz*(p.z-a.z)>0);
         if(crowd||wagonInWay(u,a.y,v,.27,1.8)){
           a.route=[];a.rethink=elapsed+.32+.1*a.id
         }else{
@@ -8606,8 +8681,8 @@ function villagerOnRay(p,dir,limit,size=.36,ignore=null){
   if(!hamlet||abs(p.y-hamlet.y)>limit+2||abs(p.z-hamlet.cz)>limit+25||abs(p.x-hamlet.cx)>limit+25)return null;
   let best=null;
   for(const a of villagers){
-    if(a===ignore)continue;
-    const distance=hitDistance(p,dir,a,limit,{size,height:a.hp===0?1.26:1.83});
+    if(!a.hp||a===ignore)continue;
+    const distance=hitDistance(p,dir,a,limit,{size,height:1.83});
     if(distance<limit){best=a;limit=distance}
   }
   return best?{resident:best,distance:limit}:null
@@ -8714,8 +8789,14 @@ function showStats(){
  const available=world&&!clean&&viewMode!==2&&!hunt.target?.m;
  const vehicle=available?wagonTarget():null;
  const resident=available&&!vehicle?villagerTarget():null;
- if(resident&&!resident.hp){
-   label.hidden=false;label.textContent=villagePeople[resident.id].name+' · Repos · '+Math.ceil(max(0,resident.healAt-elapsed))+' s';return
+ if(available&&hamlet&&hit&&!vehicle&&!resident&&(hit.b===9||hit.b===13)){
+   const k=index(hit.x,hit.y,hit.z),bed=hamlet.villageBeds.find(b=>b.head===k||b.foot===k);
+   if(bed){
+     const a=villagers[bed.resident],seconds=Math.ceil(max(0,a.healAt-elapsed));
+     const status=cells[bed.foot]!==9?' · Tuiles manquantes':cells[bed.head]!==13?' · Crépi manquant':
+       a.hp?'':seconds?' · Retour dans '+seconds+' s':' · Retour en attente';
+     label.hidden=false;label.textContent='Lit · '+villagePeople[a.id].name+status;return
+   }
  }
  if(resident?.foe){
    label.hidden=false;label.textContent=villagePeople[resident.id].name+' · ♥ '+resident.hp+'/'+residentHealth+' · Combat';return
@@ -9197,7 +9278,7 @@ function animalMeetsWagon(a,x,y,z){
 }
 function occupiedTrack(pos,id,driver=false,margin=0,pushing=false){
   const p=wagonAt(pos);
-  if(villagers.some(a=>touchesWagon(p,id,a.x,a.y,a.z,.3,1.82,margin)))return true;
+  if(villagers.some(a=>a.hp&&touchesWagon(p,id,a.x,a.y,a.z,.3,1.82,margin)))return true;
   // Le joueur qui pousse reste en contact avec la caisse, même après un arrêt.
   if(!driver&&touchesWagon(p,id,avatar.x,avatar.y,avatar.z,radius,tall,pushing?0:margin))return true;
   for(const m of monsters){
@@ -9519,7 +9600,7 @@ function trace(origin=eye(),direction=null,range=7.5,wallsOnly=false){
      const low=y+unit[1]*(unit[1]<0?min(range,...next):distance);
      if(low>v[1]+high)continue
    }
-   // Le briquet peut viser le bois derrière une fleur, mais s'arrête sur l'herbe haute.
+   // Le briquet ignore les éléments non combustibles comme les rails.
    if(hotbar[selected]===LIGHTER&&plant(b)&&!fuel(b))continue;
    if(liquid(b)){
      if(hotbar[selected]===LIGHTER)return {x:v[0],y:v[1],z:v[2],n,b};
@@ -9616,7 +9697,7 @@ function stopHand(){
 function beginMining(k,b,held){
   const start=performance.now(),duration=1000*miningTime(b,held);
   mining={k,b,held,start,duration,nextStrike:start,progress:0};
-  const owner=villagePeople[hamlet?.ownership.get(k)];
+  const resident=villagers[hamlet?.ownership.get(k)],owner=resident?.hp&&villagePeople[resident.id];
   $('#mineBlock').textContent=owner?owner.name+' va riposter !':itemName(pickedItem(b));
   mineGauge.hidden=false;
   showMining(start)
@@ -10229,7 +10310,7 @@ function useLighter(k){
   if(!stock(LIGHTER))return;
   if(burning.has(k)){toast('Ce bloc brûle déjà.',1000);return}
   if(cells[k]===WATER||soaked(k)){toast('Trop humide pour prendre feu.',1300);return}
-  if(k<L||!fuel(cells[k])){toast('Vise un explosif, du bois, des feuilles ou de l’herbe.',1500);return}
+  if(k<L||!fuel(cells[k])){toast('Vise un explosif, du bois, des feuilles, des fleurs ou de l’herbe.',1500);return}
   if(!world.survival){
     // Le premier changement est le foyer. La propagation complétera cette action.
     const action=[];applyChanges(action);recordAction(action)
@@ -10322,7 +10403,7 @@ function pressPlates(p,r,feet=p.y){
 }
 function stepPlates(){
   pressPlates(avatar,radius);
-  for(const a of villagers)pressPlates(a,.28);
+  for(const a of villagers)if(a.hp)pressPlates(a,.28);
   for(const m of monsters)pressPlates(m,breeds[m.kind].r);
   for(const a of fauna.animals)if(!a.dead)pressPlates(a,a.species?.r??.25,a.y+(a.jump||0));
   for(const [k,end] of plateUntil){
@@ -10389,7 +10470,7 @@ function stepDetectors(){
     const within=h=>h>=y&&h<y+1;
     let present=aligned(avatar.x,avatar.z)&&within(avatar.y+tall/2)||
       monsters.some(m=>!m.dead&&m.life>0&&aligned(m.x,m.z)&&within(m.y+breeds[m.kind].height/2))||
-      villagers.some(a=>aligned(a.x,a.z)&&within(a.y+.85))||
+      villagers.some(a=>a.hp&&aligned(a.x,a.z)&&within(a.y+.85))||
       fauna.animals.some(a=>!a.dead&&aligned(a.x,a.z)&&
         within(animalFoot(a,elapsed)+(a.kind==='fish'?0:min(.9,animalHeight(a)/2))))||
       shots.some(p=>!p.stuck&&aligned(p.x,p.z)&&within(p.y))||
@@ -10646,7 +10727,7 @@ function doorIntersects(b,x,z,px,pz,r){
 function doorBlocked(x,y,z,b,closing=false){
   const touch=(p,r,h)=>isHatch(b)?hatchIntersects(b,x,y,z,p.x,p.y,p.z,r,h):p.y<y+2-.001&&p.y+h>y+.001&&
     (closing?abs(p.x-x-.5)<.5+r&&abs(p.z-z-.5)<.5+r:doorIntersects(b,x,z,p.x,p.z,r));
-  return touch(avatar,radius,tall)||villagers.some(a=>touch(a,.26,1.82))||monsters.some(m=>touch(m,breeds[m.kind].r,breeds[m.kind].height))||
+  return touch(avatar,radius,tall)||villagers.some(a=>a.hp&&touch(a,.26,1.82))||monsters.some(m=>touch(m,breeds[m.kind].r,breeds[m.kind].height))||
     fauna.animals.some(a=>!a.dead&&touch(a,a.species?.r??.3,a.species?.height??1))
 }
 function doorChange(list,k,b){
@@ -10756,7 +10837,7 @@ function togglePiston(k,returning=null,wired=false){
           abs(a.z-w-.5)<.5+(a.species?.r??breeds[a.kind]?.r??.38)&&a.y<v+1&&a.y+(a.species?.height??breeds[a.kind]?.height??1)>v;
         if(wired&&overlaps(u,v,w)){redRetryAt=min(redRetryAt,elapsed+.35);return false}
         if(monsters.some(occupied)||fauna.animals.some(a=>!a.dead&&occupied(a))||
-          villagers.some(a=>abs(a.x-u-.5)<.8&&abs(a.z-w-.5)<.8&&a.y<v+1&&a.y+1.85>v)){
+          villagers.some(a=>a.hp&&abs(a.x-u-.5)<.8&&abs(a.z-w-.5)<.8&&a.y<v+1&&a.y+1.85>v)){
           if(wired)redRetryAt=min(redRetryAt,elapsed+.35);
           return fail('Une créature bloque le piston.')
         }
@@ -10956,7 +11037,7 @@ function interact(which,finished=null){
      if(twin>=0&&hatchOpen(cells[twin]))id+=8;
      if(doorBlocked(x,y,z,id)){toast('Dégage le passage pour poser la trappe.',1450);return}
    }else if(solid(id)&&overlaps(x,y,z))return;
-   else if(solid(id)&&villagers.some(a=>abs(a.x-x-.5)<.8&&abs(a.z-z-.5)<.8&&a.y<y+1&&a.y+1.85>y)){
+   else if(solid(id)&&villagers.some(a=>a.hp&&abs(a.x-x-.5)<.8&&abs(a.z-z-.5)<.8&&a.y<y+1&&a.y+1.85>y)){
      toast('Un villageois occupe cet emplacement.',1300);return
    }
    else if(solid(id)&&monsters.some(m=>{
@@ -12628,7 +12709,7 @@ function showAtlas(){
      img.data[4*c+3]=255
    }
    g.putImageData(img,0,0);
-   tracks=selectedBiome===-2?villagers:selectedBiome<0?[]:fauna.animals.filter(a=>!a.dead&&biomeAt(a.x,a.z)===selectedBiome);
+   tracks=selectedBiome===-2?villagers.filter(a=>a.hp):selectedBiome<0?[]:fauna.animals.filter(a=>!a.dead&&biomeAt(a.x,a.z)===selectedBiome);
    if(hamlet){
      const x=B+hamlet.cx,z=B+hamlet.cz;
      // Un toit de tuiles et une roue dentée repèrent le moulin sur la rivière.
@@ -12682,7 +12763,7 @@ function showAtlas(){
    },'',list);
    node('i',key).style.background='#cd522e';
    const text=node('span',key,'','Hameau du Moulin');
-   node('small',text,'','6 villageois');key.append(tradePortrait(0));
+   node('small',text,'',villagers.filter(a=>a.hp).length+' villageois');key.append(tradePortrait(0));
    key.setAttribute('aria-label','Hameau du Moulin');key.setAttribute('aria-pressed','false');
    key.title='Localiser les villageois'
  }
@@ -12692,7 +12773,7 @@ function showAtlas(){
    x=clamp(floor(u),-B,B-1);z=clamp(floor(v),-B,B-1);
    point.hidden=!aim;
    if(!aim&&selectedBiome===-2){
-     name.textContent='Hameau du Moulin';pos.textContent='X '+hamlet.cx+' · Z '+hamlet.cz+' · 6 villageois';
+     name.textContent='Hameau du Moulin';pos.textContent='X '+hamlet.cx+' · Z '+hamlet.cz+' · '+tracks.length+' villageois';
      return
    }
    if(!aim&&selectedBiome>=0){
@@ -12788,7 +12869,8 @@ function controls(){
  node('p',undefined,'hint','L’araignée tisseuse grimpe aux parois et donne deux cordes. À l’établi, assemble cinq planches, une corde, deux poudres de Phalène et une essence de nuit pour fabriquer un explosif. Allume-le au briquet et éloigne-toi de six blocs. L’eau éteint la mèche.');
  node('p',undefined,'hint','Fabrique les armes à l’établi. Avec l’arc, maintiens le clic gauche, R ou le bouton Tir puis relâche. Avec l’arbalète, appuie une fois pour armer puis une seconde fois pour tirer. Les flèches et les carreaux sont prélevés dans le sac en Survie.');
  node('p',undefined,'hint','Sélectionne l’eau ou la lave. Un clic droit pose une source, un clic gauche la retire. Sur sol plat, l’eau parcourt 7 blocs et la lave 3. Leur rencontre produit de la roche ou de l’obsidienne.');
- node('p',undefined,'hint','La lave enflamme le bois, les feuilles et l’herbe. Le feu se propage par les faces qui se touchent. L’herbe brûlée devient de la terre. Le feu et la lave font fondre la glace en eau.');
+ node('p',undefined,'hint','Un villageois tombé au combat revient chez lui après 30 s si un de ses lits est intact. Vise le lit pour voir son propriétaire. Pour le réparer, replace les tuiles rouges et le crépi blanc à leur emplacement d’origine.');
+ node('p',undefined,'hint','La lave enflamme le bois, les feuilles, les fleurs et l’herbe. Le feu se propage par les faces qui se touchent. L’herbe brûlée devient de la terre. Le feu et la lave font fondre la neige et la glace en eau.');
  node('p',undefined,'hint','Verse de l’eau sur les flammes pour les éteindre. Si un animal prend feu, tu as 3 secondes pour le sauver avec de l’eau.');
  node('p',undefined,'hint','Sur écran tactile, utilise le cercle pour avancer et glisse sur le paysage pour viser. Les touches − et + cassent et posent les blocs.');
  button('Retour',back,'yes')
@@ -14098,7 +14180,7 @@ function openTrade(id){
   const w=world,person=villagePeople[id],offers=tradeOffers[id];
   if(!w||!person||!offers)return;
   const a=villagers[id];
-  if(a&&!a.hp){toast(person.name+' se repose encore '+Math.ceil(max(0,a.healAt-elapsed))+' s.',1600);return}
+  if(a&&!a.hp){toast(person.name+' ne peut pas commercer pour le moment.',1600);return}
   if(a?.foe){toast(person.name+' défend le village.',1300);return}
   if(a?.angry){toast(person.name+' refuse de commercer pour le moment.',1600);return}
   w.trade??={};
@@ -15260,6 +15342,7 @@ function horizonLoadHamlet(s,cx,cz,ledger){
   const rekey=list=>new Map(Array.from(list,([k,v])=>[k+offset,v]));
   const town=plan.town;
   hamlet={cx,cz,y:16+STRATA,siteId:s.id,lost:new Set(),ownership:rekey(town.ownership),chests:rekey(town.chests),
+    villageBeds:town.villageBeds.map(({resident,foot,head})=>({resident,foot:foot+offset,head:head+offset})),
     homes:town.homes,jobs:town.jobs,meet:town.meet,spawn:town.spawn};
   if(!ledger[s.id]){
     stockVillageChests(world);
@@ -16298,11 +16381,6 @@ function horizonBase(){
 // les textures de lumière restent adressées dans le repère du joueur.
 function horizonMeshes(h,dx,dz,reset){
  const old=chunks.splice(0);chunks.length=256;h.queue=[];
- const roofs=roofHeights.slice();roofHeights.fill(0);
- if(!reset)for(let z=0;z<N;z++){
-   const from=z+dz;if(from<0||from>=N)continue;
-   roofHeights.set(roofs.subarray(from*N+max(dx,0),from*N+N+min(0,dx)),z*N+max(0,-dx))
- }
  for(let i=0;i<old.length;i++){
    const c=old[i];if(!c)continue;
    const col=(i&15)-dx/16,row=(i>>4)-dz/16;
